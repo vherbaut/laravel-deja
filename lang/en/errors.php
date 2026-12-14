@@ -19,6 +19,6 @@ return [
     ],
     'key_in_progress' => [
         'title' => 'Request in progress',
-        'detail' => 'A request with this idempotency key is still being processed. Retry in :seconds seconds.',
+        'detail' => '{1} A request with this idempotency key is still being processed. Retry in :seconds second.|[2,*] A request with this idempotency key is still being processed. Retry in :seconds seconds.',
     ],
 ];
