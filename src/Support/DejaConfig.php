@@ -179,6 +179,45 @@ final readonly class DejaConfig
     }
 
     /**
+     * Return the guard used by the token scope.
+     *
+     * @return string|null The guard, or null for the default guard.
+     */
+    public function tokenGuard(): ?string
+    {
+        return $this->nullableString('scopes.token.guard');
+    }
+
+    /**
+     * Return the scope used by the token scope for requests without an identifiable token.
+     *
+     * @return string|null "user", "ip", "global", or null to reject them.
+     */
+    public function tokenFallback(): ?string
+    {
+        $fallback = $this->nullableString('scopes.token.fallback');
+
+        if (! in_array($fallback, [null, 'user', 'ip', 'global'], true)) {
+            throw InvalidConfiguration::forKey('scopes.token.fallback', 'one of "user", "ip", "global" or null');
+        }
+
+        return $fallback;
+    }
+
+    /**
+     * Return the TenantResolver class of the tenant scope.
+     *
+     * @return string The class name.
+     *
+     * @throws InvalidConfiguration When no tenant resolver is configured.
+     */
+    public function tenantResolver(): string
+    {
+        return $this->nullableString('scopes.tenant')
+            ?? throw InvalidConfiguration::forKey('scopes.tenant', "the class name of a TenantResolver, or register the scope with Deja::scope('tenant', fn (Request \$request) => ...)");
+    }
+
+    /**
      * Return the scope used for guests by the user scope.
      *
      * @return string|null "ip", "global", or null to reject guests.

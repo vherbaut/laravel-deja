@@ -100,9 +100,18 @@ return [
     | answer 401. The fallback is recorded as the scope type, so it is
     | always visible in stored keys.
     |
-    | Built in: "user", "ip", "global". Register your own scopes with
-    | Deja::scope('team', fn (Request $request) => ...) or use the class
-    | name of a ScopeResolver.
+    | "token" uses the API token of the request (Sanctum currentAccessToken()
+    | or Passport token()), so two tokens of one user never share keys.
+    | Requests without an identifiable token, like Sanctum SPA requests, use
+    | "fallback": "user", "ip", "global", or null to answer 401.
+    |
+    | "tenant" asks the TenantResolver class named by "tenant" for the tenant
+    | identifier. Deja::scope('tenant', fn (Request $request) => ...) takes
+    | precedence over it.
+    |
+    | Built in: "user", "token", "tenant", "ip", "global". Register your own
+    | scopes with Deja::scope('team', fn (Request $request) => ...) or use
+    | the class name of a ScopeResolver.
     |
     */
 
@@ -113,6 +122,11 @@ return [
             'guard' => null,
             'guest_fallback' => 'ip',
         ],
+        'token' => [
+            'guard' => null,
+            'fallback' => 'user',
+        ],
+        'tenant' => null,
     ],
 
     /*
