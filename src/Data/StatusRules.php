@@ -10,10 +10,14 @@ use InvalidArgumentException;
 final readonly class StatusRules
 {
     /**
-     * @param list<int|string> $globalStore
-     * @param list<int|string> $globalDontStore
-     * @param list<int|string> $routeStore
-     * @param list<int|string> $routeDontStore
+     * Create the rules; each rule is a status code or a range such as "5xx".
+     *
+     * @param list<int|string> $globalStore Statuses stored by the global configuration.
+     * @param list<int|string> $globalDontStore Statuses never stored by the global configuration.
+     * @param list<int|string> $routeStore Statuses stored for this route, overriding global rules.
+     * @param list<int|string> $routeDontStore Statuses never stored for this route, overriding everything else.
+     *
+     * @throws InvalidArgumentException When a rule is malformed.
      */
     public function __construct(
         private array $globalStore,
@@ -28,6 +32,12 @@ final readonly class StatusRules
         }
     }
 
+    /**
+     * Tell whether a response with this status may be stored and replayed.
+     *
+     * @param int $status The HTTP status code.
+     * @return bool True when the status may be stored.
+     */
     public function allows(int $status): bool
     {
         return match (true) {
@@ -40,7 +50,11 @@ final readonly class StatusRules
     }
 
     /**
-     * @param list<int|string> $rules
+     * Tell whether a status matches one of the rules.
+     *
+     * @param list<int|string> $rules The rules to check.
+     * @param int $status The HTTP status code.
+     * @return bool True on the first matching rule.
      */
     private static function matches(array $rules, int $status): bool
     {
@@ -57,6 +71,14 @@ final readonly class StatusRules
         return false;
     }
 
+    /**
+     * Ensure a rule is a valid status code or range.
+     *
+     * @param int|string $rule The rule to check.
+     *
+     * @return void
+     * @throws InvalidArgumentException When the rule is malformed.
+     */
     private static function assertValid(int|string $rule): void
     {
         if (is_int($rule) && $rule >= 100 && $rule <= 599) {
