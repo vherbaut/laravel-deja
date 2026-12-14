@@ -16,6 +16,7 @@ use Vherbaut\Deja\Contracts\IdempotencyStore;
 use Vherbaut\Deja\Data\IdempotencyKey;
 use Vherbaut\Deja\Data\KeyRecord;
 use Vherbaut\Deja\Data\StoredResult;
+use Vherbaut\Deja\Enums\NotStorableReason;
 use Vherbaut\Deja\Enums\ReleaseReason;
 use Vherbaut\Deja\Events\FingerprintMismatch;
 use Vherbaut\Deja\Events\KeyClaimed;
@@ -127,7 +128,7 @@ final readonly class Coordinator
             return new Executed($value);
         }
 
-        $this->release($key, $claim, $decision->reason ?? ReleaseReason::Status);
+        $this->release($key, $claim, $decision->reason ?? ReleaseReason::Status, $decision->notStorable);
 
         if ($decision->then !== null) {
             throw $decision->then;
@@ -173,16 +174,18 @@ final readonly class Coordinator
      * @param IdempotencyKey $key The claimed key.
      * @param Claimed $claim The successful claim.
      * @param ReleaseReason $reason Why the key is released.
+     * @param NotStorableReason|null $why Why the result could not be stored, when that is the reason.
      * @return void
      */
-    private function release(IdempotencyKey $key, Claimed $claim, ReleaseReason $reason): void
+    private function release(IdempotencyKey $key, Claimed $claim, ReleaseReason $reason, ?NotStorableReason $why = null): void
     {
         $this->store->release($key, $claim->owner);
         $record = $claim->record();
 
         if ($reason === ReleaseReason::NotStorable) {
-            $this->warnNotStorable($record);
-            $this->events->dispatch(new NotStorable($record));
+            $why ??= NotStorableReason::Stream;
+            $this->warnNotStorable($record, $why);
+            $this->events->dispatch(new NotStorable($record, $why));
         }
 
         $this->events->dispatch(new KeyReleased($record, $reason));
@@ -192,13 +195,15 @@ final readonly class Coordinator
      * Log that a result could not be stored.
      *
      * @param KeyRecord $record The released key.
+     * @param NotStorableReason $why Why the result cannot be stored.
      * @return void
      */
-    private function warnNotStorable(KeyRecord $record): void
+    private function warnNotStorable(KeyRecord $record, NotStorableReason $why): void
     {
-        $this->logger->warning('laravel-deja released a key because its result cannot be stored, such as a streamed or file response.', [
+        $this->logger->warning('laravel-deja released a key because its result cannot be stored: streamed, file or too large response.', [
             'method' => $record->method,
             'path' => $record->path,
+            'reason' => $why->value,
         ]);
     }
 }

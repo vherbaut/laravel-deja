@@ -8,6 +8,7 @@ use Vherbaut\Deja\Exceptions\UnsafeStore;
 use Vherbaut\Deja\Facades\Deja;
 use Vherbaut\Deja\Stores\CacheStore;
 use Vherbaut\Deja\Stores\DatabaseStore;
+use Vherbaut\Deja\Stores\RedisStore;
 use Vherbaut\Deja\Stores\StoreFactory;
 use Vherbaut\Deja\Support\DejaConfig;
 
@@ -20,6 +21,13 @@ it('builds the cache store on a store with locks', function (): void {
     config()->set('deja.cache_store', 'array');
 
     expect(app(StoreFactory::class)->make())->toBeInstanceOf(CacheStore::class);
+});
+
+it('builds the redis store on the configured connection without connecting', function (): void {
+    config()->set('deja.store', 'redis');
+    config()->set('deja.redis_connection', 'default');
+
+    expect(app(StoreFactory::class)->make())->toBeInstanceOf(RedisStore::class);
 });
 
 it('refuses the array cache store outside tests', function (): void {

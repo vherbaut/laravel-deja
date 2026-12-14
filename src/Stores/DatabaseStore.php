@@ -126,6 +126,7 @@ final readonly class DatabaseStore implements IdempotencyStore
             'status' => $result->status,
             'headers' => json_encode($result->headers, JSON_THROW_ON_ERROR),
             'body' => base64_encode($result->body),
+            'meta' => $result->meta() === [] ? null : json_encode($result->meta(), JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES),
             'locked_until' => null,
             'expires_at' => $now + $ttl,
             'updated_at' => $now,
@@ -156,22 +157,28 @@ final readonly class DatabaseStore implements IdempotencyStore
     }
 
     /**
-     * Stream the matching records, oldest first.
+     * Delete every row matching the filter.
+     *
+     * @param KeyFilter $filter The criteria.
+     * @return int The number of deleted rows.
+     */
+    public function forgetWhere(KeyFilter $filter): int
+    {
+        return $this->filtered($filter)->delete();
+    }
+
+    /**
+     * Stream the matching records that still hold their key, oldest first.
      *
      * @param KeyFilter|null $filter The criteria, or null for every key.
      * @return iterable<KeyRecord> The matching records.
      */
     public function list(?KeyFilter $filter = null): iterable
     {
-        $query = $this->query()->select($this->metadataColumns())->orderBy('id');
-
-        if ($filter instanceof KeyFilter) {
-            $query
-                ->when($filter->scopeType !== null, fn (Builder $q): Builder => $q->where('scope_type', $filter->scopeType))
-                ->when($filter->scopeId !== null, fn (Builder $q): Builder => $q->where('scope_id', $filter->scopeId))
-                ->when($filter->clientKey !== null, fn (Builder $q): Builder => $q->where('client_key', $filter->clientKey))
-                ->when($filter->state instanceof KeyState, fn (Builder $q): Builder => $q->where('state', $filter->state?->value));
-        }
+        $query = $this->filtered($filter ?? new KeyFilter)
+            ->where('expires_at', '>', self::now())
+            ->select($this->metadataColumns())
+            ->orderBy('id');
 
         foreach ($query->lazyById(500) as $row) {
             yield $this->hydrate($row);
@@ -196,6 +203,21 @@ final readonly class DatabaseStore implements IdempotencyStore
     private function query(): Builder
     {
         return $this->db->connection($this->connection)->table($this->table);
+    }
+
+    /**
+     * Start a query restricted by a filter.
+     *
+     * @param KeyFilter $filter The criteria.
+     * @return Builder The filtered query.
+     */
+    private function filtered(KeyFilter $filter): Builder
+    {
+        return $this->query()
+            ->when($filter->scopeType !== null, fn (Builder $q): Builder => $q->where('scope_type', $filter->scopeType))
+            ->when($filter->scopeId !== null, fn (Builder $q): Builder => $q->where('scope_id', $filter->scopeId))
+            ->when($filter->clientKey !== null, fn (Builder $q): Builder => $q->where('client_key', $filter->clientKey))
+            ->when($filter->state instanceof KeyState, fn (Builder $q): Builder => $q->where('state', $filter->state?->value));
     }
 
     /**
@@ -250,6 +272,7 @@ final readonly class DatabaseStore implements IdempotencyStore
             'status' => null,
             'headers' => null,
             'body' => null,
+            'meta' => null,
             'locked_until' => $record->lockedUntil,
             'expires_at' => $record->expiresAt,
             'created_at' => $now,
@@ -306,11 +329,13 @@ final readonly class DatabaseStore implements IdempotencyStore
     private function result(stdClass $row): StoredResult
     {
         $headers = json_decode(self::string($row->headers ?? '[]'), true, 16, JSON_THROW_ON_ERROR);
+        $meta = json_decode(self::string($row->meta ?? '{}'), true, 64, JSON_THROW_ON_ERROR);
 
-        return new StoredResult(
+        return StoredResult::withMeta(
             status: self::int($row->status),
             headers: is_array($headers) ? StoredResult::headersFrom($headers) : [],
             body: (string) base64_decode(self::string($row->body ?? ''), true),
+            meta: is_array($meta) ? $meta : [],
         );
     }
 

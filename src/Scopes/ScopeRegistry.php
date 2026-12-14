@@ -10,7 +10,7 @@ use Illuminate\Http\Request;
 use Vherbaut\Deja\Contracts\ScopeResolver;
 use Vherbaut\Deja\Exceptions\UnknownScope;
 
-/** Maps scope names to resolvers: the built-in user, ip and global scopes, and the ones the application registers. */
+/** Maps scope names to resolvers: the built-in user, token, tenant, ip and global scopes, and the ones the application registers. */
 final class ScopeRegistry
 {
     /** @var array<string, class-string<ScopeResolver>|Closure(Request): mixed> */
@@ -18,6 +18,8 @@ final class ScopeRegistry
         'user' => UserScope::class,
         'ip' => IpScope::class,
         'global' => GlobalScope::class,
+        'token' => TokenScope::class,
+        'tenant' => TenantScope::class,
     ];
 
     /**

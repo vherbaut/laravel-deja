@@ -23,4 +23,18 @@ final readonly class KeyFilter
         public ?string $clientKey = null,
         public ?KeyState $state = null,
     ) {}
+
+    /**
+     * Tell whether a record matches every criterion of the filter.
+     *
+     * @param KeyRecord $record The record to check.
+     * @return bool True when the record matches.
+     */
+    public function matches(KeyRecord $record): bool
+    {
+        return ($this->scopeType === null || $this->scopeType === $record->scopeType)
+            && ($this->scopeId === null || $this->scopeId === $record->scopeId)
+            && ($this->clientKey === null || $this->clientKey === $record->clientKey)
+            && (! $this->state instanceof KeyState || $this->state === $record->state);
+    }
 }

@@ -9,6 +9,7 @@ use Illuminate\Routing\Attributes\Controllers\Middleware;
 use Vherbaut\Deja\Contracts\Fingerprinter;
 use Vherbaut\Deja\Contracts\KeyResolver;
 use Vherbaut\Deja\Contracts\ResponsePolicy;
+use Vherbaut\Deja\Fingerprinting\FieldFilter;
 use Vherbaut\Deja\Http\Middleware\Idempotent as IdempotentMiddleware;
 
 /**
@@ -32,6 +33,8 @@ final class Idempotent extends Middleware
      * @param class-string<KeyResolver>|null $keyResolver A KeyResolver class.
      * @param class-string<Fingerprinter>|null $fingerprinter A Fingerprinter class.
      * @param class-string<ResponsePolicy>|null $responsePolicy A ResponsePolicy class.
+     * @param FieldFilter|null $fingerprint new Only([...]) or new Except([...]) to choose the fingerprinted fields.
+     * @param list<string> $withHeaders Request headers added to the fingerprint.
      * @param list<string>|null $only On a controller, the only actions to protect.
      * @param list<string>|null $except On a controller, the actions to leave alone.
      */
@@ -46,6 +49,8 @@ final class Idempotent extends Middleware
         ?string $keyResolver = null,
         ?string $fingerprinter = null,
         ?string $responsePolicy = null,
+        ?FieldFilter $fingerprint = null,
+        array $withHeaders = [],
         ?array $only = null,
         ?array $except = null,
     ) {
@@ -61,6 +66,8 @@ final class Idempotent extends Middleware
                 keyResolver: $keyResolver,
                 fingerprinter: $fingerprinter,
                 responsePolicy: $responsePolicy,
+                fingerprint: $fingerprint,
+                withHeaders: $withHeaders,
             ),
             $only,
             $except,

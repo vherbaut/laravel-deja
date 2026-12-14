@@ -8,6 +8,9 @@ use Illuminate\Contracts\Container\Container;
 use Illuminate\Routing\Router;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\View\Compilers\BladeCompiler;
+use Vherbaut\Deja\Console\ForgetCommand;
+use Vherbaut\Deja\Console\ListCommand;
+use Vherbaut\Deja\Console\PruneCommand;
 use Vherbaut\Deja\Contracts\Fingerprinter;
 use Vherbaut\Deja\Contracts\IdempotencyStore;
 use Vherbaut\Deja\Contracts\KeyResolver;
@@ -19,7 +22,7 @@ use Vherbaut\Deja\Scopes\ScopeRegistry;
 use Vherbaut\Deja\Stores\StoreFactory;
 use Vherbaut\Deja\Support\DejaConfig;
 
-/** Registers laravel-deja bindings, configuration, migration, translations, middleware alias and Blade directive. */
+/** Registers laravel-deja bindings, configuration, migrations, translations, commands, middleware alias and Blade directive. */
 final class DejaServiceProvider extends ServiceProvider
 {
     /**
@@ -56,8 +59,9 @@ final class DejaServiceProvider extends ServiceProvider
 
         if ($this->app->runningInConsole()) {
             $this->publishes([__DIR__.'/../config/deja.php' => $this->app->configPath('deja.php')], 'deja-config');
-            $this->publishesMigrations([__DIR__.'/../database/migrations' => $this->app->databasePath('migrations')], 'deja-migrations');
+            $this->publishesMigrations($this->migrations(), 'deja-migrations');
             $this->publishes([__DIR__.'/../lang' => $this->app->langPath('vendor/deja')], 'deja-translations');
+            $this->commands([ListCommand::class, ForgetCommand::class, PruneCommand::class]);
         }
 
         $this->app->make(Router::class)->aliasMiddleware('deja', Idempotent::class);
@@ -85,5 +89,24 @@ final class DejaServiceProvider extends ServiceProvider
 
             return $implementation;
         });
+    }
+
+    /**
+     * Map each migration to its published path, in the order they must run.
+     *
+     * Files are listed one by one: older Laravel 11 releases publish a directory in filesystem order,
+     * which could date the meta column migration before the table it alters.
+     *
+     * @return array<string, string> The source and published paths.
+     */
+    private function migrations(): array
+    {
+        $migrations = [];
+
+        foreach (['2026_12_14_000000_create_deja_keys_table.php', '2026_12_14_000001_add_meta_to_deja_keys_table.php'] as $file) {
+            $migrations[__DIR__."/../database/migrations/{$file}"] = $this->app->databasePath("migrations/{$file}");
+        }
+
+        return $migrations;
     }
 }

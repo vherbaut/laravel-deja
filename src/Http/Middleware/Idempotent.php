@@ -6,6 +6,7 @@ namespace Vherbaut\Deja\Http\Middleware;
 
 use Closure;
 use Illuminate\Contracts\Container\Container;
+use Illuminate\Contracts\Translation\Translator;
 use Illuminate\Http\Request;
 use LogicException;
 use Symfony\Component\HttpFoundation\Response;
@@ -29,7 +30,9 @@ use Vherbaut\Deja\Enums\ReleaseReason;
 use Vherbaut\Deja\Enums\UnstorableStrategy;
 use Vherbaut\Deja\Exceptions\InvalidRouteOptions;
 use Vherbaut\Deja\Exceptions\UnstorableResponse;
+use Vherbaut\Deja\Fingerprinting\FieldFilter;
 use Vherbaut\Deja\Http\ResponseSerializer;
+use Vherbaut\Deja\Http\SessionFlash;
 use Vherbaut\Deja\Keys\KeyValidator;
 use Vherbaut\Deja\Scopes\ScopeRegistry;
 use Vherbaut\Deja\Support\DejaConfig;
@@ -46,7 +49,9 @@ final readonly class Idempotent
      * @param ScopeRegistry $scopes The scope registry.
      * @param KeyValidator $validator The key validator.
      * @param ResponseSerializer $serializer The response serializer.
+     * @param SessionFlash $flash Captures and restores session flash data.
      * @param DejaManager $deja The manager, used to render errors.
+     * @param Translator $translator The translator, used for the parts of error details built here.
      */
     public function __construct(
         private Container $container,
@@ -55,7 +60,9 @@ final readonly class Idempotent
         private ScopeRegistry $scopes,
         private KeyValidator $validator,
         private ResponseSerializer $serializer,
+        private SessionFlash $flash,
         private DejaManager $deja,
+        private Translator $translator,
     ) {}
 
     /**
@@ -71,6 +78,8 @@ final readonly class Idempotent
      * @param class-string<KeyResolver>|null $keyResolver A KeyResolver class for this route.
      * @param class-string<Fingerprinter>|null $fingerprinter A Fingerprinter class for this route.
      * @param class-string<ResponsePolicy>|null $responsePolicy A ResponsePolicy class for this route.
+     * @param FieldFilter|null $fingerprint new Only([...]) or new Except([...]) to choose the fingerprinted fields.
+     * @param list<string> $withHeaders Request headers added to the fingerprint.
      * @return string The middleware definition.
      *
      * @throws InvalidRouteOptions When an option is invalid.
@@ -86,6 +95,8 @@ final readonly class Idempotent
         ?string $keyResolver = null,
         ?string $fingerprinter = null,
         ?string $responsePolicy = null,
+        ?FieldFilter $fingerprint = null,
+        array $withHeaders = [],
     ): string {
         $encoded = (new RouteOptions(
             required: $required,
@@ -98,6 +109,8 @@ final readonly class Idempotent
             keyResolver: $keyResolver,
             fingerprinter: $fingerprinter,
             responsePolicy: $responsePolicy,
+            fingerprint: $fingerprint,
+            withHeaders: $withHeaders,
         ))->encode();
 
         return $encoded === '' ? self::class : self::class.':'.$encoded;
@@ -145,12 +158,12 @@ final readonly class Idempotent
             leaseSeconds: $routeOptions->lease ?? $this->config->lease(),
             ttl: $routeOptions->ttl ?? $this->config->ttl(),
             callback: fn (): Response => $next($request),
-            decide: fn (Response $response): Decision => $this->decide($response, $policy, $routeOptions),
+            decide: fn (Response $response): Decision => $this->decide($request, $response, $policy, $routeOptions),
         );
 
         return match (true) {
             $outcome instanceof Executed && $outcome->value instanceof Response => $outcome->value,
-            $outcome instanceof Replayed => $this->serializer->toResponse($outcome->result),
+            $outcome instanceof Replayed => $this->replay($request, $outcome),
             $outcome instanceof Busy => $this->problem(new Problem(
                 ProblemType::KeyInProgress,
                 headers: ['Retry-After' => (string) $outcome->retryAfter],
@@ -164,27 +177,43 @@ final readonly class Idempotent
     /**
      * Decide whether the response is stored or its key released.
      *
+     * @param Request $request The request that just ran.
      * @param Response $response The response produced by the route.
      * @param ResponsePolicy $policy The response policy of the route.
      * @param RouteOptions $options The route options.
      * @return Decision The decision.
      */
-    private function decide(Response $response, ResponsePolicy $policy, RouteOptions $options): Decision
+    private function decide(Request $request, Response $response, ResponsePolicy $policy, RouteOptions $options): Decision
     {
         if (! $policy->shouldStore($response, $options)) {
             return Decision::release(ReleaseReason::Status);
         }
 
-        $stored = $this->serializer->toStoredResult($response);
+        $flash = $this->config->replayFlash() ? $this->flash->capture($request) : [];
+        $stored = $this->serializer->toStoredResult($response, $flash);
 
         if (! $stored instanceof StoredResult) {
-            return Decision::release(
-                ReleaseReason::NotStorable,
+            return Decision::notStorable(
+                $stored,
                 $this->config->unstorable() === UnstorableStrategy::Reject ? UnstorableResponse::of($response::class) : null,
             );
         }
 
         return Decision::store($stored);
+    }
+
+    /**
+     * Rebuild the stored response and flash its session data again.
+     *
+     * @param Request $request The replayed request.
+     * @param Replayed $outcome The replay outcome.
+     * @return \Illuminate\Http\Response The replayed response.
+     */
+    private function replay(Request $request, Replayed $outcome): \Illuminate\Http\Response
+    {
+        $this->flash->restore($request, $outcome->result->flash);
+
+        return $this->serializer->toResponse($outcome->result);
     }
 
     /**
@@ -199,8 +228,20 @@ final readonly class Idempotent
 
         return new Problem(ProblemType::InvalidKey, replacements: [
             'max' => $this->config->maxLength(),
-            'format' => $format === KeyFormat::Uuid ? ' and a UUID' : '',
+            'format' => $format === KeyFormat::Uuid ? $this->uuidRule() : '',
         ]);
+    }
+
+    /**
+     * Translate the UUID part of the invalid key detail.
+     *
+     * @return string The translated fragment.
+     */
+    private function uuidRule(): string
+    {
+        $line = $this->translator->get('deja::errors.invalid_key.uuid');
+
+        return is_string($line) ? $line : '';
     }
 
     /**

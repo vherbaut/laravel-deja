@@ -189,6 +189,19 @@ final readonly class CacheStore implements IdempotencyStore
     }
 
     /**
+     * Refuse to forget keys by filter: a cache cannot enumerate its entries reliably.
+     *
+     * @param KeyFilter $filter The criteria.
+     * @return int Never returns.
+     *
+     * @throws UnsupportedOperation Always.
+     */
+    public function forgetWhere(KeyFilter $filter): int
+    {
+        throw UnsupportedOperation::filteringOnCache();
+    }
+
+    /**
      * Refuse to list keys: a cache cannot enumerate its entries reliably.
      *
      * @param KeyFilter|null $filter The criteria.
@@ -265,13 +278,13 @@ final readonly class CacheStore implements IdempotencyStore
             return null;
         }
 
-        $record = self::recordFrom($entry['record']);
+        $record = KeyRecord::fromArray($entry['record']);
 
         if (! $record instanceof KeyRecord) {
             return null;
         }
 
-        $result = is_array($entry['result'] ?? null) ? self::resultFrom($entry['result']) : null;
+        $result = is_array($entry['result'] ?? null) ? StoredResult::fromArray($entry['result']) : null;
 
         return [$record, $entry['owner'], $result];
     }
@@ -286,84 +299,7 @@ final readonly class CacheStore implements IdempotencyStore
      */
     private static function entry(KeyRecord $record, string $owner, ?StoredResult $result): array
     {
-        return [
-            'owner' => $owner,
-            'record' => [
-                'hash' => $record->hash,
-                'scope_type' => $record->scopeType,
-                'scope_id' => $record->scopeId,
-                'client_key' => $record->clientKey,
-                'method' => $record->method,
-                'host' => $record->host,
-                'path' => $record->path,
-                'fingerprint' => $record->fingerprint,
-                'state' => $record->state->value,
-                'status' => $record->status,
-                'locked_until' => $record->lockedUntil,
-                'expires_at' => $record->expiresAt,
-                'created_at' => $record->createdAt,
-            ],
-            'result' => $result instanceof StoredResult
-                ? ['status' => $result->status, 'headers' => $result->headers, 'body' => base64_encode($result->body)]
-                : null,
-        ];
-    }
-
-    /**
-     * Rebuild a record from its cached scalars.
-     *
-     * @param array<mixed> $data The cached record.
-     * @return KeyRecord|null The record, or null when the entry is malformed.
-     */
-    private static function recordFrom(array $data): ?KeyRecord
-    {
-        $state = KeyState::tryFrom(is_string($data['state'] ?? null) ? $data['state'] : '');
-
-        if (
-            ! $state instanceof KeyState
-            || ! is_string($data['hash'] ?? null) || ! is_string($data['scope_type'] ?? null)
-            || ! is_string($data['client_key'] ?? null) || ! is_string($data['method'] ?? null)
-            || ! is_string($data['host'] ?? null) || ! is_string($data['path'] ?? null)
-            || ! is_string($data['fingerprint'] ?? null)
-            || ! is_int($data['expires_at'] ?? null) || ! is_int($data['created_at'] ?? null)
-        ) {
-            return null;
-        }
-
-        return new KeyRecord(
-            hash: $data['hash'],
-            scopeType: $data['scope_type'],
-            scopeId: is_string($data['scope_id'] ?? null) ? $data['scope_id'] : null,
-            clientKey: $data['client_key'],
-            method: $data['method'],
-            host: $data['host'],
-            path: $data['path'],
-            fingerprint: $data['fingerprint'],
-            state: $state,
-            status: is_int($data['status'] ?? null) ? $data['status'] : null,
-            lockedUntil: is_int($data['locked_until'] ?? null) ? $data['locked_until'] : null,
-            expiresAt: $data['expires_at'],
-            createdAt: $data['created_at'],
-        );
-    }
-
-    /**
-     * Rebuild a stored result from its cached scalars.
-     *
-     * @param array<mixed> $data The cached result.
-     * @return StoredResult|null The result, or null when the entry is malformed.
-     */
-    private static function resultFrom(array $data): ?StoredResult
-    {
-        if (! is_int($data['status'] ?? null) || ! is_array($data['headers'] ?? null) || ! is_string($data['body'] ?? null)) {
-            return null;
-        }
-
-        return new StoredResult(
-            $data['status'],
-            StoredResult::headersFrom($data['headers']),
-            (string) base64_decode($data['body'], true),
-        );
+        return ['owner' => $owner, 'record' => $record->toArray(), 'result' => $result?->toArray()];
     }
 
     /**
