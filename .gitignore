@@ -29,3 +29,9 @@ Homestead.json
 .env.production
 .phpactor.json
 auth.json
+
+# Package
+/build/
+composer.lock
+phpunit.xml
+/tests/storage/

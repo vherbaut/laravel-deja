@@ -1,0 +1,82 @@
+{
+    "name": "vherbaut/laravel-deja",
+    "description": "Idempotency for Laravel: deja vu for requests, jobs and side effects, with atomic claims and persistent stores.",
+    "keywords": ["laravel", "idempotency", "idempotency-key", "middleware", "api", "concurrency"],
+    "license": "MIT",
+    "homepage": "https://github.com/vherbaut/laravel-deja",
+    "support": {
+        "issues": "https://github.com/vherbaut/laravel-deja/issues",
+        "source": "https://github.com/vherbaut/laravel-deja"
+    },
+    "authors": [
+        {
+            "name": "Vincent Herbaut",
+            "email": "vincenth.lzh@gmail.com"
+        }
+    ],
+    "require": {
+        "php": "^8.2",
+        "illuminate/cache": "^11.0|^12.0|^13.0",
+        "illuminate/contracts": "^11.0|^12.0|^13.0",
+        "illuminate/database": "^11.0|^12.0|^13.0",
+        "illuminate/events": "^11.0|^12.0|^13.0",
+        "illuminate/http": "^11.0|^12.0|^13.0",
+        "illuminate/routing": "^11.0|^12.0|^13.0",
+        "illuminate/support": "^11.0|^12.0|^13.0",
+        "illuminate/translation": "^11.0|^12.0|^13.0",
+        "illuminate/view": "^11.0|^12.0|^13.0"
+    },
+    "require-dev": {
+        "larastan/larastan": "^3.0",
+        "laravel/pint": "^1.18",
+        "orchestra/testbench": "^9.0|^10.0|^11.0",
+        "pestphp/pest": "^3.0|^4.0|^5.0",
+        "pestphp/pest-plugin-type-coverage": "^3.0|^4.0|^5.0",
+        "phpstan/phpstan": "^2.0",
+        "rector/rector": "^2.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "Vherbaut\\Deja\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Vherbaut\\Deja\\Tests\\": "tests/"
+        }
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "Vherbaut\\Deja\\DejaServiceProvider"
+            ],
+            "aliases": {
+                "Deja": "Vherbaut\\Deja\\Facades\\Deja"
+            }
+        }
+    },
+    "scripts": {
+        "lint": "pint",
+        "refactor": "rector",
+        "test:lint": "pint --test",
+        "test:refactor": "rector --dry-run",
+        "test:types": "phpstan analyse --memory-limit=2G",
+        "test:type-coverage": "pest --type-coverage --min=100",
+        "test:unit": "pest --order-by random",
+        "test": [
+            "@test:lint",
+            "@test:refactor",
+            "@test:types",
+            "@test:type-coverage",
+            "@test:unit"
+        ]
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true,
+    "config": {
+        "sort-packages": true,
+        "allow-plugins": {
+            "pestphp/pest-plugin": true
+        }
+    }
+}
