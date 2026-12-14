@@ -18,7 +18,8 @@ return [
     | pruned. "cache" is a fallback driver that needs a cache store with
     | atomic locks (redis, memcached, dynamodb or database).
     |
-    | Supported: "database", "redis", "cache"
+    | Supported: "database", "redis", "cache", or the name of a driver added
+    | with Deja::extend('name', fn ($app) => new YourStore(...)).
     |
     */
 
@@ -61,7 +62,9 @@ return [
     |
     | The key is read from the header first, then from the input field that
     | the @deja Blade directive fills. A route without a key answers 400
-    | when "required" is true, and runs without protection otherwise.
+    | when "required" is true, and runs without protection otherwise. A
+    | route can read its key elsewhere with Idempotent::using(keyHeader: ...)
+    | or keyInput, as Idempotent::webhook() does.
     |
     | "format" accepts "any" or "uuid". Keys longer than "max_length" (at
     | most 255) or holding non printable characters answer 400.
