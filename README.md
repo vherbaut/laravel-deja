@@ -259,7 +259,7 @@ Only `POST`, `PUT`, `PATCH` and `DELETE` are protected by default (`methods` in 
 | No key on a required route | `400` |
 | Key too long, not printable, or not a UUID when required | `400` |
 
-A browser navigation, a request that asks for `text/html` and does not expect JSON such as a form submission, gets the error page of the app, rendered like an `abort(409)`. Style it with `resources/views/errors/409.blade.php` (and `400`, `422`), where `$exception->getMessage()` holds the translated detail. API and JavaScript clients get `application/problem+json` documents ([RFC 9457](https://www.rfc-editor.org/rfc/rfc9457)):
+A browser navigation, a request that asks for `text/html` and does not expect JSON such as a form submission, gets the error page of the app, rendered like an `abort(409)`. Laravel ships no page for `400`, `409` and `422`: without your own, a visitor sees a bare "409 Conflict" with no explanation, even when the first submission went through. Add `resources/views/errors/409.blade.php` (and `400`, `422`, or a single `4xx.blade.php`), where `$exception->getMessage()` holds the translated detail, such as "A request with this idempotency key is still being processed." API and JavaScript clients get `application/problem+json` documents ([RFC 9457](https://www.rfc-editor.org/rfc/rfc9457)):
 
 ```json
 {
@@ -342,7 +342,7 @@ A double click or a resubmission sends the same key, so the order is created onc
 
 * The CSRF token is left out of the fingerprint, so a refreshed session does not turn a resubmission into a `422`.
 * Flashed session data such as `redirect()->with('status', 'Saved')` is stored and flashed again on replay, so the resubmitted form still shows its message (`replay_flash`).
-* A failed validation is not stored: Laravel's redirect back to the form releases the key, so the user fixes the form and submits it again with the same key. A redirect with errors you flash yourself, such as `back()->withErrors(...)`, is stored like any other response, because the route may already have charged or saved something; its errors are flashed again on replay.
+* A failed validation is not stored: Laravel's redirect back to the form releases the key, so the user fixes the form and submits it again with the same key. A redirect with errors you flash yourself, such as `back()->withErrors(...)`, is stored like any other response, because the route may already have charged or saved something; its errors are flashed again on replay. A `ValidationException` always releases the key, even one you throw yourself, so validate before any side effect.
 * A second submission that arrives while the first one still runs gets the `409` error page at once, and the browser shows it even though the order went through. Set `browser_wait` (2 seconds is often enough) to make it wait for the first one and get the same redirect instead. Each waiting request holds a PHP worker for up to that long, so keep it short on small worker pools, or disable the submit button once clicked.
 
 ## Scopes
