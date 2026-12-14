@@ -4,14 +4,20 @@ declare(strict_types=1);
 
 namespace Vherbaut\Deja\Http;
 
+use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Contracts\Translation\Translator;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 use Vherbaut\Deja\Contracts\ProblemRenderer;
 use Vherbaut\Deja\Data\Problem;
 
-/** Renders errors as application/problem+json documents (RFC 9457) with translated title and detail. */
+/**
+ * Renders errors as application/problem+json documents (RFC 9457) with translated title and detail.
+ *
+ * A browser navigation gets the HTTP error page of the app instead, such as resources/views/errors/409.blade.php.
+ */
 final readonly class ProblemJsonRenderer implements ProblemRenderer
 {
     private const TYPE_BASE = 'https://github.com/vherbaut/laravel-deja#';
@@ -20,21 +26,29 @@ final readonly class ProblemJsonRenderer implements ProblemRenderer
      * Create the renderer.
      *
      * @param Translator $translator The translator.
+     * @param ExceptionHandler $handler The exception handler that renders the error pages of the app.
      */
     public function __construct(
         private Translator $translator,
+        private ExceptionHandler $handler,
     ) {}
 
     /**
-     * Render the problem as JSON.
+     * Render the problem as JSON, or as the HTTP error page of the app for a browser navigation.
      *
      * @param Problem $problem The error to render.
      * @param Request $request The request that caused it.
-     * @return JsonResponse The problem response.
+     * @return Response The problem response.
      */
-    public function render(Problem $problem, Request $request): JsonResponse
+    public function render(Problem $problem, Request $request): Response
     {
         $key = "deja::errors.{$problem->type->translationKey()}";
+
+        if (BrowserRequest::matches($request)) {
+            $detail = $this->translate("{$key}.{$problem->detail}", $problem->replacements);
+
+            return $this->handler->render($request, new HttpException($problem->status, $detail, null, $problem->headers));
+        }
 
         return new JsonResponse(
             data: [

@@ -17,7 +17,7 @@ function inProgressDetail(int $seconds): string
 {
     $problem = new Problem(ProblemType::KeyInProgress, replacements: ['seconds' => $seconds]);
 
-    return json_decode((string) app(ProblemJsonRenderer::class)->render($problem, Request::create('/'))->getContent(), true)['detail'];
+    return json_decode((string) app(ProblemJsonRenderer::class)->render($problem, Request::create('/', server: ['HTTP_ACCEPT' => 'application/json']))->getContent(), true)['detail'];
 }
 
 it('agrees the number of seconds in English', function (int $seconds, string $expected): void {
