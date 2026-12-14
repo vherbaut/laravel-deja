@@ -35,9 +35,9 @@ it('lists live keys with their scope, route and state', function (): void {
     seedKey('alpha');
     seedKey('beta', '2', complete: false);
 
+    // One expectation per output line: Laravel 11 and 12 match each line once.
     $this->artisan('deja:list')
-        ->expectsOutputToContain('alpha')
-        ->expectsOutputToContain('/orders/beta')
+        ->expectsOutputToContain('/orders/alpha')
         ->expectsOutputToContain('processing')
         ->expectsOutputToContain('2 keys')
         ->assertSuccessful();
