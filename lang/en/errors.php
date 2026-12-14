@@ -10,6 +10,7 @@ return [
     'invalid_key' => [
         'title' => 'Invalid idempotency key',
         'detail' => 'The idempotency key must be 1 to :max printable ASCII characters:format.',
+        'uuid' => ' and a UUID',
     ],
     'fingerprint_mismatch' => [
         'title' => 'Idempotency key reused',

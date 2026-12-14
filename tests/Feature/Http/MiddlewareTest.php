@@ -203,3 +203,24 @@ it('replays a request whose excluded fields changed', function (): void {
         ->and($replayed->headers->get('Idempotency-Replayed'))->toBe('true')
         ->and($otherAccount->status())->toBe(422);
 });
+
+it('translates its errors', function (): void {
+    app()->setLocale('fr');
+    Route::post('/uuid', fn (): Response => new Response('ok', 201))->middleware(Idempotent::using(format: 'uuid'));
+
+    $this->postJson('/orders')->assertJson([
+        'title' => "Clé d'idempotence requise",
+        'detail' => "Cette requête doit porter une clé d'idempotence dans l'en-tête Idempotency-Key.",
+    ]);
+    $this->postJson('/uuid', [], ['Idempotency-Key' => 'nope'])->assertJson([
+        'detail' => "La clé d'idempotence doit comporter de 1 à 255 caractères ASCII imprimables et être un UUID.",
+    ]);
+});
+
+it('explains the uuid rule in English', function (): void {
+    Route::post('/uuid', fn (): Response => new Response('ok', 201))->middleware(Idempotent::using(format: 'uuid'));
+
+    $this->postJson('/uuid', [], ['Idempotency-Key' => 'nope'])->assertJson([
+        'detail' => 'The idempotency key must be 1 to 255 printable ASCII characters and a UUID.',
+    ]);
+});

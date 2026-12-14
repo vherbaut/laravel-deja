@@ -6,6 +6,7 @@ namespace Vherbaut\Deja\Http\Middleware;
 
 use Closure;
 use Illuminate\Contracts\Container\Container;
+use Illuminate\Contracts\Translation\Translator;
 use Illuminate\Http\Request;
 use LogicException;
 use Symfony\Component\HttpFoundation\Response;
@@ -50,6 +51,7 @@ final readonly class Idempotent
      * @param ResponseSerializer $serializer The response serializer.
      * @param SessionFlash $flash Captures and restores session flash data.
      * @param DejaManager $deja The manager, used to render errors.
+     * @param Translator $translator The translator, used for the parts of error details built here.
      */
     public function __construct(
         private Container $container,
@@ -60,6 +62,7 @@ final readonly class Idempotent
         private ResponseSerializer $serializer,
         private SessionFlash $flash,
         private DejaManager $deja,
+        private Translator $translator,
     ) {}
 
     /**
@@ -225,8 +228,20 @@ final readonly class Idempotent
 
         return new Problem(ProblemType::InvalidKey, replacements: [
             'max' => $this->config->maxLength(),
-            'format' => $format === KeyFormat::Uuid ? ' and a UUID' : '',
+            'format' => $format === KeyFormat::Uuid ? $this->uuidRule() : '',
         ]);
+    }
+
+    /**
+     * Translate the UUID part of the invalid key detail.
+     *
+     * @return string The translated fragment.
+     */
+    private function uuidRule(): string
+    {
+        $line = $this->translator->get('deja::errors.invalid_key.uuid');
+
+        return is_string($line) ? $line : '';
     }
 
     /**
