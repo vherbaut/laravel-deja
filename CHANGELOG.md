@@ -2,6 +2,12 @@
 
 All notable changes to laravel-deja are listed here. The project follows [Semantic Versioning](https://semver.org).
 
+## 1.2.1 (2026-12-14)
+
+* A browser form without a key now reads that it must carry the `@deja` directive, instead of a message naming the `Idempotency-Key` header that forms never send.
+* README: Laravel ships no error page for `400`, `409` and `422`, so add your own; a `ValidationException` you throw yourself also releases the key, so validate before any side effect.
+* Upgrading from 1.1 below: a config published with 1.1 still holds `'browser_wait' => 5`.
+
 ## 1.2.0 (2026-12-14)
 
 ### Added
@@ -21,7 +27,8 @@ All notable changes to laravel-deja are listed here. The project follows [Semant
 
 ### Upgrading from 1.1
 
-* To keep the wait on double clicks, add `'browser_wait' => 2` (or another number of seconds) to `config/deja.php`.
+* A config published with 1.1 holds `'browser_wait' => 5`, which keeps the wait: set it to `null` for the new default, or to a shorter wait such as `2`.
+* A config published with 1.0 has no `browser_wait`, so the new default applies. To keep the wait on double clicks, add `'browser_wait' => 2` (or another number of seconds).
 * Browsers now get HTML error pages. Add `resources/views/errors/409.blade.php` (and `400`, `422`) to style them; without them, Laravel shows its default page, as for `abort(409)`.
 
 ### Upgrading from 1.0

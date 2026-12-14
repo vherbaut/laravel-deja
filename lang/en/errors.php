@@ -7,6 +7,7 @@ return [
         'title' => 'Idempotency key required',
         'detail' => 'This request must carry an idempotency key in the :header header.',
         'detail_field' => 'This request must carry an idempotency key in the :field field.',
+        'detail_form' => 'This form must carry an idempotency key: add the @deja directive inside it.',
     ],
     'invalid_key' => [
         'title' => 'Invalid idempotency key',
