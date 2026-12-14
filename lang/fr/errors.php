@@ -6,6 +6,7 @@ return [
     'missing_key' => [
         'title' => 'Clé d\'idempotence requise',
         'detail' => 'Cette requête doit porter une clé d\'idempotence dans l\'en-tête :header.',
+        'detail_field' => 'Cette requête doit porter une clé d\'idempotence dans le champ :field.',
     ],
     'invalid_key' => [
         'title' => 'Clé d\'idempotence invalide',
