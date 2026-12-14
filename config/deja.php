@@ -215,14 +215,15 @@ return [
     |--------------------------------------------------------------------------
     |
     | A double click sends the second submission while the first one still
-    | runs. A request that accepts HTML waits up to "browser_wait" seconds
-    | for the first one to finish, then gets its response replayed, such as
-    | the redirect of a form. API clients get the 409 with Retry-After at
-    | once, as do browsers once the wait is over. Null never waits.
+    | runs, and gets 409 at once by default: browsers see an error page. Set
+    | "browser_wait" to a few seconds to make such a request wait for the
+    | first one, then get its response replayed, such as the redirect of a
+    | form. Each waiting request holds a PHP worker for up to that long, so
+    | keep it short on small worker pools. API clients never wait.
     |
     */
 
-    'browser_wait' => 5,
+    'browser_wait' => null,
 
     /*
     |--------------------------------------------------------------------------

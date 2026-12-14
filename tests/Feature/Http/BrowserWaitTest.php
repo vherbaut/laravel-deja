@@ -14,6 +14,7 @@ const BROWSER = ['Accept' => 'text/html,application/xhtml+xml,application/xml;q=
 
 beforeEach(function (): void {
     config()->set('app.key', 'base64:'.base64_encode(random_bytes(32)));
+    config()->set('deja.browser_wait', 5);
     $this->runs = 0;
 
     Route::middleware('web')->get('/orders/thanks', fn (): string => 'thanks')->name('orders.thanks');
@@ -81,7 +82,19 @@ it('answers 409 once the browser waited browser_wait seconds', function (): void
 
     $this->post('/orders', ['_deja_key' => 'click', 'item' => 'book'], BROWSER)->assertStatus(409);
 
-    Sleep::assertSleptTimes(10);
+    Sleep::assertSequence([
+        Sleep::usleep(100_000),
+        Sleep::usleep(200_000),
+        Sleep::usleep(400_000),
+        Sleep::usleep(800_000),
+        Sleep::usleep(500_000),
+    ]);
+});
+
+it('spaces out its polls up to one second, so a long wait reads the store a few times only', function (): void {
+    $this->post('/orders', ['_deja_key' => 'click', 'item' => 'book'], BROWSER)->assertStatus(409);
+
+    Sleep::assertSleptTimes(8);
 });
 
 it('dispatches KeyInProgress once per waiting request', function (): void {
@@ -102,8 +115,8 @@ it('answers 409 at once to API clients', function (array $headers): void {
     'any type' => [['Accept' => '*/*']],
 ]);
 
-it('answers 409 at once when browser_wait is null', function (): void {
-    config()->set('deja.browser_wait');
+it('answers 409 at once by default', function (): void {
+    config()->set('deja.browser_wait', (require __DIR__.'/../../../config/deja.php')['browser_wait']);
 
     $this->post('/orders', ['_deja_key' => 'click', 'item' => 'book'], BROWSER)->assertStatus(409);
 

@@ -9,6 +9,7 @@ use Illuminate\Contracts\Container\Container;
 use Illuminate\Contracts\Translation\Translator;
 use Illuminate\Http\Request;
 use Illuminate\Support\Sleep;
+use Illuminate\Validation\ValidationException;
 use LogicException;
 use Symfony\Component\HttpFoundation\Response;
 use Vherbaut\Deja\Contracts\Fingerprinter;
@@ -33,6 +34,7 @@ use Vherbaut\Deja\Enums\UnstorableStrategy;
 use Vherbaut\Deja\Exceptions\InvalidRouteOptions;
 use Vherbaut\Deja\Exceptions\UnstorableResponse;
 use Vherbaut\Deja\Fingerprinting\FieldFilter;
+use Vherbaut\Deja\Http\BrowserRequest;
 use Vherbaut\Deja\Http\ResponseSerializer;
 use Vherbaut\Deja\Http\SessionFlash;
 use Vherbaut\Deja\Keys\KeyValidator;
@@ -42,7 +44,9 @@ use Vherbaut\Deja\Support\DejaConfig;
 /** Makes a route idempotent: an HTTP adapter around the Coordinator. */
 final readonly class Idempotent
 {
-    private const POLL_MICROSECONDS = 200_000;
+    private const FIRST_POLL_MICROSECONDS = 100_000;
+
+    private const MAX_POLL_MICROSECONDS = 1_000_000;
 
     /**
      * Create the middleware.
@@ -215,8 +219,14 @@ final readonly class Idempotent
 
         $outcome = $run(true);
 
-        for ($poll = $this->browserPolls($request); $outcome instanceof Busy && $poll > 0; $poll--) {
-            Sleep::usleep(self::POLL_MICROSECONDS);
+        $budget = $this->browserWaitMicroseconds($request);
+        $delay = self::FIRST_POLL_MICROSECONDS;
+
+        while ($outcome instanceof Busy && $budget > 0) {
+            $pause = min($delay, $budget);
+            Sleep::usleep($pause);
+            $budget -= $pause;
+            $delay = min($delay * 2, self::MAX_POLL_MICROSECONDS);
             $outcome = $run(false);
         }
 
@@ -234,20 +244,35 @@ final readonly class Idempotent
     }
 
     /**
-     * Count how many times a request polls a key in progress: only browsers wait, so a double click gets the first response.
+     * Return how long a request waits for a key in progress: only browsers wait, so a double click gets the first response.
+     *
+     * The wait holds a PHP worker, so it is off unless browser_wait is set.
      *
      * @param Request $request The request.
-     * @return int The number of polls, zero for API clients or when browser_wait is null.
+     * @return int The wait in microseconds, zero for API clients or when browser_wait is null.
      */
-    private function browserPolls(Request $request): int
+    private function browserWaitMicroseconds(Request $request): int
     {
         $wait = $this->config->browserWait();
 
-        if ($wait === null || ! in_array('text/html', $request->getAcceptableContentTypes(), true)) {
+        if ($wait === null || ! BrowserRequest::matches($request)) {
             return 0;
         }
 
-        return intdiv($wait * 1_000_000, self::POLL_MICROSECONDS);
+        return $wait * 1_000_000;
+    }
+
+    /**
+     * Tell whether Laravel rendered the response from a ValidationException, as a failed form or JSON validation.
+     *
+     * A redirect that flashes errors by hand is not one: the route may have had side effects, so it is stored.
+     *
+     * @param Response $response The response produced by the route.
+     * @return bool True when the response carries a ValidationException.
+     */
+    private function failedValidation(Response $response): bool
+    {
+        return property_exists($response, 'exception') && $response->exception instanceof ValidationException;
     }
 
     /**
@@ -261,7 +286,7 @@ final readonly class Idempotent
      */
     private function decide(Request $request, Response $response, ResponsePolicy $policy, RouteOptions $options): Decision
     {
-        if ($this->flash->hasValidationErrors($request)) {
+        if ($this->failedValidation($response)) {
             return Decision::release(ReleaseReason::Validation);
         }
 
