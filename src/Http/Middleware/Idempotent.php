@@ -9,6 +9,7 @@ use Illuminate\Contracts\Container\Container;
 use Illuminate\Contracts\Translation\Translator;
 use Illuminate\Http\Request;
 use Illuminate\Support\Sleep;
+use Illuminate\Validation\ValidationException;
 use LogicException;
 use Symfony\Component\HttpFoundation\Response;
 use Vherbaut\Deja\Contracts\Fingerprinter;
@@ -251,6 +252,19 @@ final readonly class Idempotent
     }
 
     /**
+     * Tell whether Laravel rendered the response from a ValidationException, as a failed form or JSON validation.
+     *
+     * A redirect that flashes errors by hand is not one: the route may have had side effects, so it is stored.
+     *
+     * @param Response $response The response produced by the route.
+     * @return bool True when the response carries a ValidationException.
+     */
+    private function failedValidation(Response $response): bool
+    {
+        return property_exists($response, 'exception') && $response->exception instanceof ValidationException;
+    }
+
+    /**
      * Decide whether the response is stored or its key released.
      *
      * @param Request $request The request that just ran.
@@ -261,7 +275,7 @@ final readonly class Idempotent
      */
     private function decide(Request $request, Response $response, ResponsePolicy $policy, RouteOptions $options): Decision
     {
-        if ($this->flash->hasValidationErrors($request)) {
+        if ($this->failedValidation($response)) {
             return Decision::release(ReleaseReason::Validation);
         }
 

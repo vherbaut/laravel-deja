@@ -66,3 +66,44 @@ it('still replays a valid submission sent twice', function (): void {
 
     expect($this->runs)->toBe(1);
 });
+
+it('stores a redirect with errors written by hand, so a side effect never runs twice', function (): void {
+    Route::middleware('web')->post('/charge', function (): RedirectResponse {
+        $this->runs++;
+
+        return back()->withErrors(['coupon' => 'Coupon expired, but your card was charged.']);
+    })->middleware(Idempotent::using());
+
+    $this->from('/checkout')->post('/charge', ['_deja_key' => 'charge-1'])->assertSessionHasErrors('coupon');
+    $this->flushSession();
+
+    $this->from('/checkout')->post('/charge', ['_deja_key' => 'charge-1'])
+        ->assertHeader('Idempotency-Replayed', 'true')
+        ->assertSessionHasErrors('coupon');
+
+    expect($this->runs)->toBe(1);
+});
+
+it('releases a JSON validation failure with the validation reason', function (): void {
+    Event::fake([KeyReleased::class]);
+
+    $this->postJson('/checkout', ['item' => ''], ['Idempotency-Key' => 'json-1'])->assertUnprocessable();
+
+    Event::assertDispatched(KeyReleased::class, fn (KeyReleased $event): bool => $event->reason === ReleaseReason::Validation);
+});
+
+it('replays the errors of every named error bag', function (): void {
+    Route::middleware('web')->post('/login', function (): RedirectResponse {
+        $this->runs++;
+
+        return back()->withErrors(['email' => ['Unknown email.', 'Try again.']], 'login');
+    })->middleware(Idempotent::using());
+
+    $this->from('/login')->post('/login', ['_deja_key' => 'login-1']);
+    $this->flushSession();
+
+    $this->from('/login')->post('/login', ['_deja_key' => 'login-1'])->assertHeader('Idempotency-Replayed', 'true');
+
+    expect(session('errors')->getBag('login')->get('email'))->toBe(['Unknown email.', 'Try again.'])
+        ->and($this->runs)->toBe(1);
+});

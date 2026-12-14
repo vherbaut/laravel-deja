@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Vherbaut\Deja\Http;
 
+use Illuminate\Contracts\Support\MessageBag as MessageBagContract;
 use Illuminate\Http\Request;
+use Illuminate\Support\MessageBag;
 use Illuminate\Support\ViewErrorBag;
 use Psr\Log\LoggerInterface;
 use Vherbaut\Deja\Support\JsonValue;
@@ -12,6 +14,9 @@ use Vherbaut\Deja\Support\JsonValue;
 /** Captures the session data flashed while a request ran, and flashes it again when the response is replayed. */
 final readonly class SessionFlash
 {
+    /** The key marking a stored validation error bag, by bag name, field and messages. */
+    private const ERROR_BAGS = '__deja_error_bags';
+
     /**
      * Create the helper.
      *
@@ -22,29 +27,7 @@ final readonly class SessionFlash
     ) {}
 
     /**
-     * Tell whether the request flashed validation errors, as a failed form validation does before redirecting back.
-     *
-     * @param Request $request The request that just ran.
-     * @return bool True when a non empty error bag was flashed.
-     */
-    public function hasValidationErrors(Request $request): bool
-    {
-        if (! $request->hasSession()) {
-            return false;
-        }
-
-        $session = $request->session();
-        $keys = $session->get('_flash.new', []);
-        $errors = $session->get('errors');
-
-        return is_array($keys)
-            && in_array('errors', $keys, true)
-            && $errors instanceof ViewErrorBag
-            && $errors->any();
-    }
-
-    /**
-     * Read the data flashed during the request, keeping JSON values only.
+     * Read the data flashed during the request, keeping JSON values and validation error bags only.
      *
      * @param Request $request The request that just ran.
      * @return array<string, mixed> The flash data, by key.
@@ -67,7 +50,9 @@ final readonly class SessionFlash
 
             $value = $session->get($key);
 
-            if (JsonValue::isPlain($value)) {
+            if ($value instanceof ViewErrorBag) {
+                $flash[$key] = [self::ERROR_BAGS => array_map(fn (MessageBagContract $bag): array => $bag->toArray(), $value->getBags())];
+            } elseif (JsonValue::isPlain($value)) {
                 $flash[$key] = $value;
             } else {
                 $skipped[] = $key;
@@ -98,7 +83,38 @@ final readonly class SessionFlash
         }
 
         foreach ($flash as $key => $value) {
-            $request->session()->flash($key, $value);
+            $request->session()->flash($key, $this->rebuildErrorBags($value));
         }
+    }
+
+    /**
+     * Rebuild a stored validation error bag, so the replayed form shows its errors again.
+     *
+     * @param mixed $value The stored flash value.
+     * @return mixed The error bag, or the value itself when it is not one.
+     */
+    private function rebuildErrorBags(mixed $value): mixed
+    {
+        if (! is_array($value) || ! isset($value[self::ERROR_BAGS]) || ! is_array($value[self::ERROR_BAGS])) {
+            return $value;
+        }
+
+        $errors = new ViewErrorBag;
+
+        foreach ($value[self::ERROR_BAGS] as $name => $fields) {
+            $bag = new MessageBag;
+
+            foreach (is_array($fields) ? $fields : [] as $field => $messages) {
+                foreach (is_array($messages) ? $messages : [] as $message) {
+                    if (is_string($message)) {
+                        $bag->add((string) $field, $message);
+                    }
+                }
+            }
+
+            $errors->put((string) $name, $bag);
+        }
+
+        return $errors;
     }
 }
