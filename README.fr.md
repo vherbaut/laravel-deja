@@ -62,7 +62,7 @@ laravel-deja tient cette promesse pour toute une application Laravel, avec un se
 * **Une clé ne fuit jamais d'une route ou d'un client à l'autre.** La clé stockée est un SHA256 du scope, de la méthode HTTP, de l'hôte, du chemin réel et de la clé du client. `PATCH /orders/1` et `PATCH /orders/2` avec la même clé client sont deux clés différentes.
 * **Un contenu modifié est refusé.** Chaque réservation enregistre une empreinte de la requête. La même clé avec un autre contenu répond `422`, jamais le rejeu d'une réponse sans rapport.
 * **Une requête encore en cours répond `409`** avec un en-tête `Retry-After`, au lieu de s'exécuter deux fois.
-* **Les échecs peuvent être retentés.** Les erreurs serveur, les exceptions et les réponses impossibles à stocker libèrent la clé : le client réessaie avec la même clé. Une erreur de validation `422` n'est pas stockée non plus : le client corrige son contenu et le renvoie avec la même clé.
+* **Les échecs peuvent être retentés.** Les erreurs serveur, les exceptions et les réponses impossibles à stocker libèrent la clé : le client réessaie avec la même clé. Une erreur de validation n'est pas stockée non plus, qu'il s'agisse d'une `422` pour un client d'API ou de la redirection d'un formulaire web : le client corrige son contenu et le renvoie avec la même clé.
 * **Une requête plantée ne bloque pas sa clé pour toujours.** Une réservation est un bail. Une fois expiré, une autre requête reprend la clé, et le premier propriétaire ne peut plus écrire son résultat.
 * **Des stores durables.** Les clés vivent par défaut dans une table dédiée : `cache:clear` n'efface jamais vos garanties. Des drivers Redis et cache existent, et vous pouvez ajouter le vôtre.
 * **Pensé pour la production et les tests.** Des événements pour la supervision, les commandes `deja:list`, `deja:forget` et `deja:prune`, des erreurs `application/problem+json` en anglais et en français, et `Deja::fake()` avec ses assertions.
@@ -88,17 +88,17 @@ L'application génère un UUID quand l'utilisateur touche « Payer » et l'envoi
 
 ```php
 Route::post('/api/payments', StorePaymentController::class)
-    ->middleware(Idempotent::using(scope: 'token', format: 'uuid', ttl: 86400));
+    ->middleware(['auth:sanctum', Idempotent::using(scope: 'token', format: 'uuid', ttl: 86400)]);
 ```
 
 Ce qui se passe :
 
 1. La première requête débite la carte et répond `201`. La réponse est stockée pour une journée.
 2. La connexion a coupé, l'application réessaie avec la même clé. Elle reçoit le `201` stocké avec `Idempotency-Replayed: true`. La carte n'est débitée qu'une fois.
-3. Si la nouvelle tentative arrive pendant que la première débite encore, elle reçoit `409` avec `Retry-After: 30`, et l'application patiente avant de réessayer.
+3. Si la nouvelle tentative arrive pendant que la première débite encore, elle reçoit `409` avec un en-tête `Retry-After`, et l'application patiente avant de réessayer.
 4. Si un bug de l'application réutilise la clé pour un autre montant, la requête reçoit `422` au lieu du reçu de quelqu'un d'autre.
 
-Le scope `token` sépare les clés de deux jetons d'API : deux appareils d'un même utilisateur ne partagent jamais leurs réponses.
+Le scope `token` sépare les clés de deux jetons d'API : deux appareils d'un même utilisateur ne partagent jamais leurs réponses. Il lit le jeton par le guard qui a authentifié la requête : gardez `auth:sanctum` (ou `auth:api` pour Passport) sur la route, ou réglez `scopes.token.guard`.
 
 ### Un formulaire de commande soumis deux fois
 
@@ -123,7 +123,7 @@ public function store(CheckoutRequest $request): RedirectResponse
 }
 ```
 
-`@deja` place une nouvelle clé dans un champ caché à chaque affichage du formulaire. Un double clic envoie deux fois la même clé : la commande n'est passée qu'une fois, et la seconde soumission reçoit la même redirection, avec le message « Commande enregistrée » flashé à nouveau.
+`@deja` place une nouvelle clé dans un champ caché à chaque affichage du formulaire. Un double clic envoie deux fois la même clé : la commande n'est passée qu'une fois, et la seconde soumission reçoit la même redirection, avec le message « Commande enregistrée » flashé à nouveau. Si le second clic arrive pendant que le premier s'exécute encore, le navigateur l'attend (jusqu'à `browser_wait` secondes) au lieu de recevoir une `409`.
 
 ### Des webhooks livrés plusieurs fois
 
@@ -254,7 +254,7 @@ Par défaut, seuls `POST`, `PUT`, `PATCH` et `DELETE` sont protégés (`methods`
 | --- | --- |
 | Première requête avec une clé | Exécutée, la réponse est stockée |
 | Même clé, même contenu, terminée | La réponse stockée, avec `Idempotency-Replayed: true` |
-| Même clé, encore en cours | `409` avec `Retry-After` |
+| Même clé, encore en cours | `409` avec `Retry-After`, le temps restant du bail. Un navigateur attend d'abord la première requête jusqu'à `browser_wait` secondes, puis reçoit sa réponse |
 | Même clé, autre contenu | `422` |
 | Pas de clé sur une route qui l'exige | `400` |
 | Clé trop longue, non imprimable, ou pas un UUID quand il est exigé | `400` |
@@ -289,7 +289,7 @@ Idempotent::using(keyInput: 'meta.request_id')
 
 ## L'attribut #[Idempotent]
 
-Sous Laravel 13, protégez un contrôleur avec l'attribut `Vherbaut\Deja\Attributes\Idempotent` plutôt qu'avec un middleware de route. Il accepte exactement les options de `Idempotent::using()`.
+Sous Laravel 13, protégez un contrôleur avec l'attribut `Vherbaut\Deja\Attributes\Idempotent` plutôt qu'avec un middleware de route. Il accepte les options de `Idempotent::using()`, plus `only` et `except` pour choisir les actions d'un contrôleur.
 
 Sur une action :
 
@@ -315,7 +315,7 @@ final class PaymentController
 Sur le contrôleur entier, toutes les actions sont protégées (les lectures comme `GET` passent toujours sans contrôle) :
 
 ```php
-#[Idempotent(scope: 'tenant')]
+#[Idempotent(scope: 'tenant', except: ['preview'])]
 final class RefundController
 {
     public function store(StoreRefundRequest $request): JsonResponse { /* ... */ }
@@ -342,7 +342,8 @@ Un double clic ou une nouvelle soumission envoie la même clé : la commande n'e
 
 * Le jeton CSRF est exclu de l'empreinte, pour qu'une session renouvelée ne transforme pas une nouvelle soumission en `422`.
 * Les données flashées en session, comme `redirect()->with('status', 'Enregistré')`, sont stockées puis flashées à nouveau au rejeu : le formulaire soumis une seconde fois affiche toujours son message (`replay_flash`).
-* Une erreur de validation `422` n'est pas stockée : l'utilisateur corrige le formulaire et le renvoie avec la même clé.
+* Une erreur de validation n'est pas stockée : la redirection vers le formulaire, avec ses erreurs, libère la clé, et l'utilisateur corrige le formulaire puis le renvoie avec la même clé.
+* Lors d'un double clic, si la seconde soumission arrive pendant que la première s'exécute encore, elle attend la première (jusqu'à `browser_wait` secondes, 5 par défaut) et reçoit la même redirection.
 
 ## Scopes
 
@@ -351,7 +352,7 @@ Un scope sépare les clés entre clients : deux utilisateurs qui envoient la mê
 | Scope | Les clés appartiennent à |
 | --- | --- |
 | `user` (défaut) | L'utilisateur authentifié. Les invités se rabattent sur `ip`, `global`, ou `401` (`scopes.user.guest_fallback`). |
-| `token` | Le jeton d'API (Sanctum `currentAccessToken()` ou Passport `token()`). Les requêtes sans jeton se rabattent sur `user`, `ip`, `global`, ou `401` (`scopes.token.fallback`). |
+| `token` | Le jeton d'API (Sanctum `currentAccessToken()` ou Passport `token()`), lu par le guard qui a authentifié la requête (`scopes.token.guard`). Gardez `auth:sanctum` ou `auth:api` sur la route : un jeton Bearer qui arrive sur un guard de session lève `InvalidConfiguration` au lieu de se rabattre. Les requêtes sans jeton se rabattent sur `user`, `ip`, `global`, ou `401` (`scopes.token.fallback`). |
 | `tenant` | Le tenant renvoyé par la classe `TenantResolver` configurée dans `scopes.tenant`, ou par `Deja::scope('tenant', ...)`. |
 | `ip` | L'adresse IP du client. |
 | `global` | Tout le monde. À réserver aux clés que personne ne peut deviner, voir [Sécurité](#sécurité). |
@@ -369,7 +370,7 @@ La closure renvoie une chaîne, un entier ou un `Scope`. Utilisez ensuite le nom
 
 ## Empreintes
 
-L'empreinte couvre la méthode, l'hôte, le chemin, la query string, le type de média, le corps et les fichiers envoyés (hachés selon leur contenu). Les clés JSON sont triées : leur ordre ne compte jamais.
+L'empreinte couvre la méthode, l'hôte, le chemin, la query string, le type de média, le corps et les fichiers envoyés (leur champ, leur nom, leur type, leur taille et un hash de leur contenu). Les clés JSON sont triées : leur ordre ne compte jamais.
 
 Choisissez les champs par route quand un client ajoute des valeurs changeantes, comme un horodatage ou un identifiant de trace :
 
@@ -396,9 +397,9 @@ Les champs utilisent la notation pointée. `withHeaders` ajoute des en-têtes de
 
 | Driver | À utiliser quand |
 | --- | --- |
-| `database` (défaut) | Vous voulez des clés qui survivent à `cache:clear`, qu'on peut lister et purger. Une `connection` dédiée garde les réservations hors de vos transactions. |
+| `database` (défaut) | Vous voulez des clés qui survivent à `cache:clear`, qu'on peut lister et purger. Une `connection` dédiée garde les réservations hors de vos transactions : une réservation faite sur elle survit au rollback d'une transaction de l'application. |
 | `redis` | Vous voulez les réservations les plus rapides. Chaque transition est un script Lua atomique. Nécessite phpredis ou predis. |
-| `cache` | Vous avez déjà un store de cache avec des verrous atomiques (redis, memcached, dynamodb, database). Il ne sait ni lister, ni filtrer, ni purger les clés. |
+| `cache` | Vous avez déjà un store de cache avec des verrous atomiques (redis, memcached, dynamodb, database). Nommez un store dédié dans `cache_store` : le store par défaut est vidé par `cache:clear`. Il ne sait ni lister, ni filtrer, ni purger les clés. |
 
 Choisissez le driver avec `DEJA_STORE`. Tous les drivers lisent l'horloge de l'application : gardez vos serveurs synchronisés avec NTP.
 
@@ -437,7 +438,7 @@ $invoice = Deja::once("invoice:{$order->id}:send", function () use ($order) {
 ```
 
 * Le callback s'exécute une fois par clé ; les appels suivants renvoient sa valeur sans l'exécuter.
-* Les valeurs sont stockées en JSON : renvoyez `null`, des scalaires ou des tableaux. Un modèle ou un autre objet lève `UnreplayableValue` : renvoyez plutôt son identifiant.
+* Les valeurs sont stockées en JSON : renvoyez `null`, des scalaires ou des tableaux. Un modèle ou un autre objet lève `UnreplayableValue` : renvoyez plutôt son identifiant. Le callback s'est déjà exécuté quand l'exception est levée, et la clé reste utilisée jusqu'à son `ttl` : les appels suivants la relèvent sans exécuter le callback.
 * Tant que la clé s'exécute ailleurs, `Deja::once()` lève `OnceInProgress`, qui porte `retryAfter`.
 * Une exception libère la clé : l'appel suivant s'exécute à nouveau.
 
@@ -523,7 +524,7 @@ Le driver cache laisse les clés expirer d'elles-mêmes et ne sait pas les liste
 | `ResponseReplayed` | Un résultat stocké est rejoué |
 | `KeyInProgress` | Une clé est encore en cours (409) |
 | `FingerprintMismatch` | Une clé revient avec un autre contenu (422) |
-| `KeyReleased` | Une clé est libérée après une erreur ou un statut non stocké |
+| `KeyReleased` | Une clé est libérée après une erreur, un échec de validation ou un statut non stocké, avec la raison |
 | `NotStorable` | Une réponse ne peut pas être stockée, avec la raison |
 | `OwnershipLost` | Un bail a expiré et une autre requête a repris la clé |
 | `KeysForgotten` | `deja:forget` a supprimé des clés |
@@ -590,7 +591,7 @@ Route::post('/bookings', StoreBookingController::class)
 | `connection` | `null` (`DEJA_DB_CONNECTION`) | Connexion du driver base de données |
 | `table` | `deja_keys` | Table du driver base de données |
 | `redis_connection` | `default` (`DEJA_REDIS_CONNECTION`) | Connexion du driver redis |
-| `cache_store` | `null` (`DEJA_CACHE_STORE`) | Store du driver cache |
+| `cache_store` | `null` (`DEJA_CACHE_STORE`) | Store du driver cache ; null utilise le store par défaut, que `cache:clear` vide |
 | `ttl` | `86400` | Secondes pendant lesquelles une réponse terminée est rejouée |
 | `lease` | `60` | Secondes pendant lesquelles une réservation est tenue |
 | `header` | `Idempotency-Key` | En-tête qui porte la clé |
@@ -615,6 +616,7 @@ Route::post('/bookings', StoreBookingController::class)
 | `replay_flash` | `true` | Rejouer les données flashées en session |
 | `strip_headers` | `[]` | En-têtes jamais rejoués, en plus de `Date` et `Set-Cookie` |
 | `replay_header` | `Idempotency-Replayed` | En-tête qui marque les réponses rejouées |
+| `browser_wait` | `5` | Secondes pendant lesquelles un navigateur attend une clé en cours avant de recevoir `409`, `null` n'attend jamais |
 | `key_resolver`, `fingerprinter`, `response_policy`, `problem_renderer` | Classes fournies | Voir [Extension](#extension) |
 
 ## Sécurité

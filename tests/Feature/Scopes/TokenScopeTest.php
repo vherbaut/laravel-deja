@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Vherbaut\Deja\Data\Scope;
 use Vherbaut\Deja\Exceptions\InvalidConfiguration;
 use Vherbaut\Deja\Scopes\ScopeRegistry;
@@ -64,3 +65,32 @@ it('refuses an unknown token fallback', function (): void {
 
     tokenScope();
 })->throws(InvalidConfiguration::class, 'deja.scopes.token.fallback');
+
+/**
+ * Resolve the token scope of a request carrying a bearer token.
+ *
+ * @return Scope The scope.
+ */
+function bearerTokenScope(): Scope
+{
+    $request = Request::create('/', 'POST', server: ['REMOTE_ADDR' => '10.0.0.1', 'HTTP_AUTHORIZATION' => 'Bearer 1|secret']);
+
+    return app(ScopeRegistry::class)->resolver('token')->resolve($request);
+}
+
+it('refuses to fall back when a bearer token reaches a session guard that cannot read it', function (): void {
+    bearerTokenScope();
+})->throws(InvalidConfiguration::class, 'auth:sanctum');
+
+it('falls back as usual when a token guard finds no token for the bearer', function (): void {
+    Auth::viaRequest('bearer-test', fn (): null => null);
+    config()->set('auth.guards.tokens', ['driver' => 'bearer-test']);
+    config()->set('deja.scopes.token.guard', 'tokens');
+    config()->set('deja.scopes.token.fallback', 'ip');
+
+    expect(bearerTokenScope())->toEqual(new Scope('ip', '10.0.0.1'));
+});
+
+it('names the guard to fix in the error', function (): void {
+    bearerTokenScope();
+})->throws(InvalidConfiguration::class, 'token scope read the [default] session guard');

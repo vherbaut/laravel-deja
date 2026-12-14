@@ -8,6 +8,7 @@ use Closure;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Contracts\Translation\Translator;
 use Illuminate\Http\Request;
+use Illuminate\Support\Sleep;
 use LogicException;
 use Symfony\Component\HttpFoundation\Response;
 use Vherbaut\Deja\Contracts\Fingerprinter;
@@ -18,6 +19,7 @@ use Vherbaut\Deja\Coordinator\Coordinator;
 use Vherbaut\Deja\Coordinator\Decision;
 use Vherbaut\Deja\Coordinator\Executed;
 use Vherbaut\Deja\Coordinator\Mismatched;
+use Vherbaut\Deja\Coordinator\Outcome;
 use Vherbaut\Deja\Coordinator\Replayed;
 use Vherbaut\Deja\Data\IdempotencyKey;
 use Vherbaut\Deja\Data\Problem;
@@ -40,6 +42,8 @@ use Vherbaut\Deja\Support\DejaConfig;
 /** Makes a route idempotent: an HTTP adapter around the Coordinator. */
 final readonly class Idempotent
 {
+    private const POLL_MICROSECONDS = 200_000;
+
     /**
      * Create the middleware.
      *
@@ -198,14 +202,23 @@ final readonly class Idempotent
         );
         $policy = $this->responsePolicy($routeOptions);
 
-        $outcome = $this->coordinator->run(
+        $fingerprint = $this->fingerprinter($routeOptions)->fingerprint($request, $routeOptions);
+        $run = fn (bool $announceBusy): Outcome => $this->coordinator->run(
             key: $key,
-            fingerprint: $this->fingerprinter($routeOptions)->fingerprint($request, $routeOptions),
+            fingerprint: $fingerprint,
             leaseSeconds: $routeOptions->lease ?? $this->config->lease(),
             ttl: $routeOptions->ttl ?? $this->config->ttl(),
             callback: fn (): Response => $next($request),
             decide: fn (Response $response): Decision => $this->decide($request, $response, $policy, $routeOptions),
+            announceBusy: $announceBusy,
         );
+
+        $outcome = $run(true);
+
+        for ($poll = $this->browserPolls($request); $outcome instanceof Busy && $poll > 0; $poll--) {
+            Sleep::usleep(self::POLL_MICROSECONDS);
+            $outcome = $run(false);
+        }
 
         return match (true) {
             $outcome instanceof Executed && $outcome->value instanceof Response => $outcome->value,
@@ -221,6 +234,23 @@ final readonly class Idempotent
     }
 
     /**
+     * Count how many times a request polls a key in progress: only browsers wait, so a double click gets the first response.
+     *
+     * @param Request $request The request.
+     * @return int The number of polls, zero for API clients or when browser_wait is null.
+     */
+    private function browserPolls(Request $request): int
+    {
+        $wait = $this->config->browserWait();
+
+        if ($wait === null || ! in_array('text/html', $request->getAcceptableContentTypes(), true)) {
+            return 0;
+        }
+
+        return intdiv($wait * 1_000_000, self::POLL_MICROSECONDS);
+    }
+
+    /**
      * Decide whether the response is stored or its key released.
      *
      * @param Request $request The request that just ran.
@@ -231,6 +261,10 @@ final readonly class Idempotent
      */
     private function decide(Request $request, Response $response, ResponsePolicy $policy, RouteOptions $options): Decision
     {
+        if ($this->flash->hasValidationErrors($request)) {
+            return Decision::release(ReleaseReason::Validation);
+        }
+
         if (! $policy->shouldStore($response, $options)) {
             return Decision::release(ReleaseReason::Status);
         }

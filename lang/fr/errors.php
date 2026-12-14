@@ -19,6 +19,6 @@ return [
     ],
     'key_in_progress' => [
         'title' => 'Requête en cours',
-        'detail' => 'Une requête avec cette clé d\'idempotence est encore en cours de traitement. Réessayez dans :seconds secondes.',
+        'detail' => '[0,1] Une requête avec cette clé d\'idempotence est encore en cours de traitement. Réessayez dans :seconds seconde.|[2,*] Une requête avec cette clé d\'idempotence est encore en cours de traitement. Réessayez dans :seconds secondes.',
     ],
 ];

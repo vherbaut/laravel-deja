@@ -49,7 +49,7 @@ final readonly class ProblemJsonRenderer implements ProblemRenderer
     }
 
     /**
-     * Translate a line and make sure the result is a string.
+     * Translate a line, agreed with the number of seconds when it has one, and make sure the result is a string.
      *
      * @param string $key The translation key.
      * @param array<string, string|int> $replacements The placeholder values.
@@ -57,7 +57,9 @@ final readonly class ProblemJsonRenderer implements ProblemRenderer
      */
     private function translate(string $key, array $replacements): string
     {
-        $line = $this->translator->get($key, $replacements);
+        $line = isset($replacements['seconds'])
+            ? $this->translator->choice($key, (int) $replacements['seconds'], $replacements)
+            : $this->translator->get($key, $replacements);
 
         return is_string($line) ? $line : $key;
     }

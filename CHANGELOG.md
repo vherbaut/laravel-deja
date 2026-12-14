@@ -2,6 +2,26 @@
 
 All notable changes to laravel-deja are listed here. The project follows [Semantic Versioning](https://semver.org).
 
+## 1.1.0 (2026-12-14)
+
+### Added
+
+* `browser_wait` config option (5 seconds by default). On a double click, the second submission often arrives while the first one still runs. A request that accepts HTML now waits for the first one, then gets its response replayed (such as the redirect of the form), instead of a `409` problem document. API clients still get the `409` with `Retry-After` at once. Set it to `null` to keep the old behaviour.
+
+### Fixed
+
+* A failed validation on a web route, a redirect back with flashed errors, was stored as a `302`. The fixed form sent with the same key then got `422`, and a replay lost the error messages. Such redirects now release the key.
+* Without `auth:sanctum`, the `token` scope read the default session guard, found no token and silently fell back to the user or IP address scope, so two tokens behind one IP address could share responses. A request with a bearer token reaching a session guard now throws `InvalidConfiguration`.
+* `IdempotencyStoreContract` no longer requires 40 character owner tokens: it checks that they are never empty and never given twice.
+* "Retry in 1 seconds" now reads "Retry in 1 second", in English and French.
+* README fixes: `Retry-After` is the time left on the lease, the attribute accepts `only` and `except`, uploaded files are fingerprinted with their name, type and size, `once()` has already run its callback when it throws `UnreplayableValue`, and the cache driver needs a dedicated `cache_store` to survive `cache:clear`.
+
+### Changed
+
+* `ReleaseReason` has a new `Validation` case. Update any exhaustive `match` on it.
+* Routes using the `token` scope without a token guard now throw `InvalidConfiguration` for requests with a bearer token. Add `auth:sanctum` (or `auth:api`) to the route, or set `deja.scopes.token.guard`.
+* `Coordinator::run()` has a new optional `announceBusy` argument.
+
 ## 1.0.2 (2026-12-14)
 
 * Add the Packagist, tests, downloads and licence badges to the README.

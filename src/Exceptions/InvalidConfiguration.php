@@ -20,4 +20,18 @@ final class InvalidConfiguration extends InvalidArgumentException
     {
         return new self("The configuration value [deja.{$key}] must be {$expected}.");
     }
+
+    /**
+     * Build the exception for a bearer token sent to the token scope through a session guard, which cannot read it.
+     *
+     * @param string $guard The guard the token scope used.
+     * @return self The exception.
+     */
+    public static function bearerTokenOnSessionGuard(string $guard): self
+    {
+        return new self(
+            "laravel-deja's token scope read the [{$guard}] session guard, which cannot see the bearer token of this request. "
+            .'Put the route behind auth:sanctum or auth:api, or set deja.scopes.token.guard to your token guard.',
+        );
+    }
 }
