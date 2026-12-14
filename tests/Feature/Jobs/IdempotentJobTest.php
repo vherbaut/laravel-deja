@@ -50,6 +50,7 @@ it('puts the job back on the queue while the same key runs elsewhere', function 
 });
 
 it('holds the key for the job timeout plus a margin', function (): void {
+    $this->freezeTime();
     SyncOrder::$nextRun = function (): void {
         $record = iterator_to_array(app(IdempotencyStore::class)->list(new KeyFilter(clientKey: 'sync-order:1')), false)[0];
 
