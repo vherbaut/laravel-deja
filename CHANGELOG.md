@@ -2,6 +2,34 @@
 
 All notable changes to laravel-deja are listed here. The project follows [Semantic Versioning](https://semver.org).
 
+## 1.2.0 (2026-12-14)
+
+### Added
+
+* A browser navigation, a request that asks for `text/html` and does not expect JSON, gets the error page of the app (`resources/views/errors/409.blade.php` and friends) instead of an `application/problem+json` document. API and JavaScript clients keep the documents.
+
+### Fixed
+
+* 1.1.0 released the key of any redirect flashing an error bag, so a route that charged a card, then redirected back with `withErrors()`, ran again with the same key. Only a response Laravel rendered from a `ValidationException` releases the key now. Other redirects are stored, and their error bags are flashed again on replay.
+* `browser_wait` held a PHP worker for up to five seconds per waiting browser, and applied even to apps that had published their config. It is now off by default, and its polls start at 100 ms and double up to one second.
+
+### Changed
+
+* `browser_wait` defaults to `null`: a key in progress answers `409` at once.
+* A JSON `422` validation error is released with `ReleaseReason::Validation` instead of `Status`.
+* `ProblemJsonRenderer` takes the exception handler, and its `render()` returns a `Response`.
+
+### Upgrading from 1.1
+
+* To keep the wait on double clicks, add `'browser_wait' => 2` (or another number of seconds) to `config/deja.php`.
+* Browsers now get HTML error pages. Add `resources/views/errors/409.blade.php` (and `400`, `422`) to style them; without them, Laravel shows its default page, as for `abort(409)`.
+
+### Upgrading from 1.0
+
+* Republish the translations with `php artisan vendor:publish --tag=deja-translations --force`, or copy the new `key_in_progress.detail` line by hand if you changed them: published translations still say "Retry in 1 seconds".
+* Before deploying, check that routes using the `token` scope have `auth:sanctum` or `auth:api`, or set `deja.scopes.token.guard`. Without them, a request with a bearer token now throws `InvalidConfiguration`.
+* Then follow the steps from 1.1.
+
 ## 1.1.0 (2026-12-14)
 
 ### Added
