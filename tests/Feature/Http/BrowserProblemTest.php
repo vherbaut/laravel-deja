@@ -57,3 +57,17 @@ it('keeps the problem document for API clients', function (array $headers): void
     'any type' => [['Accept' => '*/*']],
     'axios' => [['Accept' => 'application/json, text/plain, */*', 'X-Requested-With' => 'XMLHttpRequest']],
 ]);
+
+it('tells the developer of a form without a key to add @deja', function (): void {
+    config()->set('view.paths', [__DIR__.'/../../Fixtures/views']);
+
+    $this->post('/orders', [], BROWSER_NAVIGATION)
+        ->assertStatus(400)
+        ->assertSee('add the @deja directive inside it');
+});
+
+it('names the header to API clients without a key', function (): void {
+    $this->post('/orders', [], ['Accept' => 'application/json'])
+        ->assertStatus(400)
+        ->assertJsonPath('detail', 'This request must carry an idempotency key in the Idempotency-Key header.');
+});

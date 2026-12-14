@@ -189,7 +189,7 @@ final readonly class Idempotent
 
         if ($clientKey === null) {
             return ($routeOptions->required ?? $this->config->required())
-                ? $this->problem($this->missingKey($routeOptions), $request)
+                ? $this->problem($this->missingKey($routeOptions, $request), $request)
                 : $next($request);
         }
 
@@ -324,11 +324,18 @@ final readonly class Idempotent
     /**
      * Build the missing key problem, naming where the route expects the key.
      *
+     * A browser form on a route reading the default key sources is told to add the @deja directive.
+     *
      * @param RouteOptions $options The route options.
+     * @param Request $request The request without a key.
      * @return Problem The problem.
      */
-    private function missingKey(RouteOptions $options): Problem
+    private function missingKey(RouteOptions $options, Request $request): Problem
     {
+        if ($options->keyHeader === null && $options->keyInput === null && BrowserRequest::matches($request)) {
+            return new Problem(ProblemType::MissingKey, detail: 'detail_form');
+        }
+
         if ($options->keyHeader === null && $options->keyInput !== null) {
             return new Problem(ProblemType::MissingKey, replacements: ['field' => $options->keyInput], detail: 'detail_field');
         }
