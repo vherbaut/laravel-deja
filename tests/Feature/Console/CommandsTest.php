@@ -2,11 +2,13 @@
 
 declare(strict_types=1);
 
+use Illuminate\Support\Facades\Event;
 use Vherbaut\Deja\Claims\Claimed;
 use Vherbaut\Deja\Contracts\IdempotencyStore;
 use Vherbaut\Deja\Data\IdempotencyKey;
 use Vherbaut\Deja\Data\Scope;
 use Vherbaut\Deja\Data\StoredResult;
+use Vherbaut\Deja\Events\KeysForgotten;
 use Vherbaut\Deja\Facades\Deja;
 
 /**
@@ -118,4 +120,24 @@ it('prunes expired keys', function (): void {
     seedKey('live');
 
     $this->artisan('deja:prune')->expectsOutputToContain('Pruned 1 expired key.')->assertSuccessful();
+});
+
+it('dispatches an audit event with the filter and the count', function (): void {
+    Event::fake([KeysForgotten::class]);
+    seedKey('alpha');
+    seedKey('alpha', '2');
+
+    $this->artisan('deja:forget', ['--key' => 'alpha', '--force' => true])->assertSuccessful();
+
+    Event::assertDispatched(KeysForgotten::class, fn (KeysForgotten $event): bool => $event->count === 2
+        && $event->filter->clientKey === 'alpha'
+        && $event->filter->scopeType === null);
+});
+
+it('dispatches nothing when the confirmation is declined', function (): void {
+    Event::fake([KeysForgotten::class]);
+
+    $this->artisan('deja:forget', ['--all' => true])->expectsConfirmation('Forget every key?', 'no');
+
+    Event::assertNotDispatched(KeysForgotten::class);
 });

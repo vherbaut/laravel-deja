@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace Vherbaut\Deja\Console;
 
 use Illuminate\Console\Command;
+use Illuminate\Contracts\Events\Dispatcher;
 use Vherbaut\Deja\Contracts\IdempotencyStore;
 use Vherbaut\Deja\Data\KeyFilter;
+use Vherbaut\Deja\Events\KeysForgotten;
 use Vherbaut\Deja\Exceptions\UnsupportedOperation;
 
 /** Forgets idempotency keys by client key, by scope, or all of them, so clients may retry with the same key. */
@@ -27,9 +29,10 @@ final class ForgetCommand extends Command
      * Forget the matching keys after confirmation.
      *
      * @param IdempotencyStore $store The configured store.
+     * @param Dispatcher $events The event dispatcher.
      * @return int The exit code.
      */
-    public function handle(IdempotencyStore $store): int
+    public function handle(IdempotencyStore $store, Dispatcher $events): int
     {
         $key = self::stringOption($this->option('key'));
         $scope = self::stringOption($this->option('scope'));
@@ -56,13 +59,15 @@ final class ForgetCommand extends Command
         }
 
         try {
-            $forgotten = $store->forgetWhere(new KeyFilter(scopeType: $scope, scopeId: $id, clientKey: $key));
+            $filter = new KeyFilter(scopeType: $scope, scopeId: $id, clientKey: $key);
+            $forgotten = $store->forgetWhere($filter);
         } catch (UnsupportedOperation $unsupportedOperation) {
             $this->components->error($unsupportedOperation->getMessage());
 
             return self::FAILURE;
         }
 
+        $events->dispatch(new KeysForgotten($filter, $forgotten));
         $this->components->info("Forgot {$forgotten} ".($forgotten === 1 ? 'key' : 'keys').'.');
 
         return self::SUCCESS;
