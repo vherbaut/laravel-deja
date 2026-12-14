@@ -21,6 +21,37 @@ final readonly class StoredResult
     ) {}
 
     /**
+     * Export the result as scalars, with the body in base64 so it survives JSON.
+     *
+     * @return array{status: int, headers: array<string, list<string|null>>, body: string} The result fields.
+     */
+    public function toArray(): array
+    {
+        return ['status' => $this->status, 'headers' => $this->headers, 'body' => base64_encode($this->body)];
+    }
+
+    /**
+     * Rebuild a result exported by toArray().
+     *
+     * @param array<mixed> $data The exported fields.
+     * @return self|null The result, or null when the data is malformed.
+     */
+    public static function fromArray(array $data): ?self
+    {
+        if (! is_int($data['status'] ?? null) || ! is_array($data['headers'] ?? null) || ! is_string($data['body'] ?? null)) {
+            return null;
+        }
+
+        $body = base64_decode($data['body'], true);
+
+        if ($body === false) {
+            return null;
+        }
+
+        return new self($data['status'], self::headersFrom($data['headers']), $body);
+    }
+
+    /**
      * Rebuild a header map from untrusted storage, dropping anything that is not a list of strings.
      *
      * @param array<mixed> $headers The decoded headers.
