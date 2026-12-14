@@ -1,0 +1,191 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Vherbaut\Deja\Testing;
+
+use Closure;
+use Illuminate\Contracts\Events\Dispatcher;
+use Illuminate\Http\Request;
+use Illuminate\Support\HtmlString;
+use PHPUnit\Framework\Assert;
+use Symfony\Component\HttpFoundation\Response;
+use Vherbaut\Deja\Contracts\ScopeResolver;
+use Vherbaut\Deja\Data\KeyRecord;
+use Vherbaut\Deja\Data\Problem;
+use Vherbaut\Deja\DejaManager;
+use Vherbaut\Deja\Events\KeyInProgress;
+use Vherbaut\Deja\Events\ResponseReplayed;
+use Vherbaut\Deja\Events\ResponseStored;
+use Vherbaut\Deja\Stores\InMemoryStore;
+
+/** Replaces the store with an in-memory one and records replays, stored responses and conflicts for assertions. */
+final class DejaFake
+{
+    /** @var array<string, list<KeyRecord>> */
+    private array $recorded = [
+        ResponseReplayed::class => [],
+        ResponseStored::class => [],
+        KeyInProgress::class => [],
+    ];
+
+    /**
+     * Create the fake and start recording.
+     *
+     * @param DejaManager $manager The real manager, which keeps serving the facade.
+     * @param InMemoryStore $store The in-memory store bound in place of the configured one.
+     * @param Dispatcher $events The event dispatcher to record from.
+     */
+    public function __construct(
+        private readonly DejaManager $manager,
+        private readonly InMemoryStore $store,
+        Dispatcher $events,
+    ) {
+        foreach (array_keys($this->recorded) as $event) {
+            $events->listen($event, function (ResponseReplayed|ResponseStored|KeyInProgress $fired): void {
+                $this->recorded[$fired::class][] = $fired->record;
+            });
+        }
+    }
+
+    /**
+     * Assert that a response of the path was replayed, a given number of times when $times is set.
+     *
+     * @param string $path The request path, such as "/orders".
+     * @param int|null $times The exact number of replays, or null for at least one.
+     *
+     * @return void
+     */
+    public function assertReplayed(string $path, ?int $times = null): void
+    {
+        $this->assertCount(ResponseReplayed::class, $path, $times, 'replayed');
+    }
+
+    /**
+     * Assert that a response of the path was stored for replay, a given number of times when $times is set.
+     *
+     * @param string $path The request path.
+     * @param int|null $times The exact number of stored responses, or null for at least one.
+     *
+     * @return void
+     */
+    public function assertStored(string $path, ?int $times = null): void
+    {
+        $this->assertCount(ResponseStored::class, $path, $times, 'stored');
+    }
+
+    /**
+     * Assert that no response of the path was stored.
+     *
+     * @param string $path The request path.
+     *
+     * @return void
+     */
+    public function assertNotStored(string $path): void
+    {
+        $this->assertCount(ResponseStored::class, $path, 0, 'stored');
+    }
+
+    /**
+     * Assert that a request of the path got a 409 because its key was still in progress.
+     *
+     * @param string $path The request path.
+     * @param int|null $times The exact number of conflicts, or null for at least one.
+     *
+     * @return void
+     */
+    public function assertConflict(string $path, ?int $times = null): void
+    {
+        $this->assertCount(KeyInProgress::class, $path, $times, 'answered with a conflict');
+    }
+
+    /**
+     * Register a named scope on the real manager.
+     *
+     * @param string $name The scope name.
+     * @param class-string<ScopeResolver>|Closure(Request): mixed $resolver A resolver class or a closure.
+     *
+     * @return void
+     */
+    public function scope(string $name, string|Closure $resolver): void
+    {
+        $this->manager->scope($name, $resolver);
+    }
+
+    /**
+     * Replace the error renderer on the real manager.
+     *
+     * @param (Closure(Problem, Request): Response)|null $renderer The renderer, or null for the default one.
+     *
+     * @return void
+     */
+    public function renderErrorsUsing(?Closure $renderer): void
+    {
+        $this->manager->renderErrorsUsing($renderer);
+    }
+
+    /**
+     * Render a problem through the real manager.
+     *
+     * @param Problem $problem The problem.
+     * @param Request $request The request.
+     * @return Response The error response.
+     */
+    public function renderProblem(Problem $problem, Request $request): Response
+    {
+        return $this->manager->renderProblem($problem, $request);
+    }
+
+    /**
+     * Build the hidden key field of the @deja directive.
+     *
+     * @return HtmlString The field.
+     */
+    public function field(): HtmlString
+    {
+        return $this->manager->field();
+    }
+
+    /**
+     * Return the in-memory store.
+     *
+     * @return InMemoryStore The store.
+     */
+    public function store(): InMemoryStore
+    {
+        return $this->store;
+    }
+
+    /**
+     * Count the recorded events of a path and compare.
+     *
+     * @param class-string $event The recorded event.
+     * @param string $path The request path.
+     * @param int|null $times The exact count, or null for at least one.
+     * @param string $verb How the outcome reads in failure messages.
+     *
+     * @return void
+     */
+    private function assertCount(string $event, string $path, ?int $times, string $verb): void
+    {
+        $path = '/'.ltrim($path, '/');
+        $count = count(array_filter($this->recorded[$event] ?? [], static fn (KeyRecord $record): bool => $record->path === $path));
+
+        if ($times === null) {
+            Assert::assertGreaterThan(0, $count, "Expected [{$path}] to be {$verb}, but it was not.");
+
+            return;
+        }
+
+        Assert::assertSame($times, $count, sprintf(
+            'Expected [%s] to be %s %d %s, but it was %s %d %s.',
+            $path,
+            $verb,
+            $times,
+            $times === 1 ? 'time' : 'times',
+            $verb,
+            $count,
+            $count === 1 ? 'time' : 'times',
+        ));
+    }
+}
