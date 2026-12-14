@@ -49,10 +49,14 @@ final readonly class IdempotentJob
      * @param Closure(object): mixed $next The rest of the job pipeline.
      * @return mixed The value of the pipeline, or null when the job did not run.
      *
-     * @throws LogicException When the coordinator returns an unexpected outcome.
+     * @throws LogicException When the job cannot be put back on the queue, or the coordinator returns an unexpected outcome.
      */
     public function handle(object $job, Closure $next): mixed
     {
+        if (! method_exists($job, 'release')) {
+            throw new LogicException('IdempotentJob needs a job using the InteractsWithQueue trait, so it can put ['.$job::class.'] back on the queue while its key runs elsewhere.');
+        }
+
         $container = Container::getInstance();
         $config = $container->make(DejaConfig::class);
 
