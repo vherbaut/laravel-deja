@@ -70,3 +70,7 @@ it('keeps the key and options of the middleware', function (): void {
         ->and($middleware->ttl)->toBe(60)
         ->and($middleware->lease)->toBe(10);
 });
+
+it('refuses a job that cannot be put back on the queue', function (): void {
+    (new IdempotentJob('k'))->handle(new stdClass, fn (): null => null);
+})->throws(LogicException::class, 'InteractsWithQueue');
