@@ -1,0 +1,89 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Vherbaut\Deja;
+
+use Illuminate\Contracts\Container\Container;
+use Illuminate\Routing\Router;
+use Illuminate\Support\ServiceProvider;
+use Illuminate\View\Compilers\BladeCompiler;
+use Vherbaut\Deja\Contracts\Fingerprinter;
+use Vherbaut\Deja\Contracts\IdempotencyStore;
+use Vherbaut\Deja\Contracts\KeyResolver;
+use Vherbaut\Deja\Contracts\ProblemRenderer;
+use Vherbaut\Deja\Contracts\ResponsePolicy;
+use Vherbaut\Deja\Exceptions\InvalidConfiguration;
+use Vherbaut\Deja\Http\Middleware\Idempotent;
+use Vherbaut\Deja\Scopes\ScopeRegistry;
+use Vherbaut\Deja\Stores\StoreFactory;
+use Vherbaut\Deja\Support\DejaConfig;
+
+/** Registers laravel-deja bindings, configuration, migration, translations, middleware alias and Blade directive. */
+final class DejaServiceProvider extends ServiceProvider
+{
+    /**
+     * Register the package bindings; the store is only built when first used.
+     *
+     * @return void
+     */
+    public function register(): void
+    {
+        $this->mergeConfigFrom(__DIR__.'/../config/deja.php', 'deja');
+
+        $this->app->singleton(DejaConfig::class);
+        $this->app->singleton(ScopeRegistry::class);
+        $this->app->singleton(DejaManager::class);
+        $this->app->singleton(
+            IdempotencyStore::class,
+            static fn (Container $app): IdempotencyStore => $app->make(StoreFactory::class)->make(),
+        );
+
+        $this->bindImplementation(KeyResolver::class, 'key_resolver');
+        $this->bindImplementation(Fingerprinter::class, 'fingerprinter');
+        $this->bindImplementation(ResponsePolicy::class, 'response_policy');
+        $this->bindImplementation(ProblemRenderer::class, 'problem_renderer');
+    }
+
+    /**
+     * Publish the package files and register the middleware alias and the @deja directive.
+     *
+     * @return void
+     */
+    public function boot(): void
+    {
+        $this->loadTranslationsFrom(__DIR__.'/../lang', 'deja');
+
+        if ($this->app->runningInConsole()) {
+            $this->publishes([__DIR__.'/../config/deja.php' => $this->app->configPath('deja.php')], 'deja-config');
+            $this->publishesMigrations([__DIR__.'/../database/migrations' => $this->app->databasePath('migrations')], 'deja-migrations');
+            $this->publishes([__DIR__.'/../lang' => $this->app->langPath('vendor/deja')], 'deja-translations');
+        }
+
+        $this->app->make(Router::class)->aliasMiddleware('deja', Idempotent::class);
+
+        $this->callAfterResolving(BladeCompiler::class, static function (BladeCompiler $blade): void {
+            $blade->directive('deja', static fn (): string => '<?php echo \\'.Facades\Deja::class.'::field(); ?>');
+        });
+    }
+
+    /**
+     * Bind a contract to the class named in the configuration.
+     *
+     * @param class-string $contract The contract.
+     * @param string $configKey The configuration key holding the implementation.
+     * @return void
+     */
+    private function bindImplementation(string $contract, string $configKey): void
+    {
+        $this->app->bind($contract, static function (Container $app) use ($contract, $configKey): object {
+            $implementation = $app->make($app->make(DejaConfig::class)->implementation($configKey));
+
+            if (! $implementation instanceof $contract) {
+                throw InvalidConfiguration::forKey($configKey, "a class implementing {$contract}");
+            }
+
+            return $implementation;
+        });
+    }
+}

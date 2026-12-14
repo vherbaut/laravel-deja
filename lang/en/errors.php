@@ -1,0 +1,22 @@
+<?php
+
+declare(strict_types=1);
+
+return [
+    'missing_key' => [
+        'title' => 'Idempotency key required',
+        'detail' => 'This request must carry an idempotency key in the :header header.',
+    ],
+    'invalid_key' => [
+        'title' => 'Invalid idempotency key',
+        'detail' => 'The idempotency key must be 1 to :max printable ASCII characters:format.',
+    ],
+    'fingerprint_mismatch' => [
+        'title' => 'Idempotency key reused',
+        'detail' => 'This idempotency key was already used with a different request. Send a new key for a new request.',
+    ],
+    'key_in_progress' => [
+        'title' => 'Request in progress',
+        'detail' => 'A request with this idempotency key is still being processed. Retry in :seconds seconds.',
+    ],
+];

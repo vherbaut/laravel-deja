@@ -1,0 +1,262 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Vherbaut\Deja\Http\Middleware;
+
+use Closure;
+use Illuminate\Contracts\Container\Container;
+use Illuminate\Http\Request;
+use LogicException;
+use Symfony\Component\HttpFoundation\Response;
+use Vherbaut\Deja\Contracts\Fingerprinter;
+use Vherbaut\Deja\Contracts\KeyResolver;
+use Vherbaut\Deja\Contracts\ResponsePolicy;
+use Vherbaut\Deja\Coordinator\Busy;
+use Vherbaut\Deja\Coordinator\Coordinator;
+use Vherbaut\Deja\Coordinator\Decision;
+use Vherbaut\Deja\Coordinator\Executed;
+use Vherbaut\Deja\Coordinator\Mismatched;
+use Vherbaut\Deja\Coordinator\Replayed;
+use Vherbaut\Deja\Data\IdempotencyKey;
+use Vherbaut\Deja\Data\Problem;
+use Vherbaut\Deja\Data\RouteOptions;
+use Vherbaut\Deja\Data\StoredResult;
+use Vherbaut\Deja\DejaManager;
+use Vherbaut\Deja\Enums\KeyFormat;
+use Vherbaut\Deja\Enums\ProblemType;
+use Vherbaut\Deja\Enums\ReleaseReason;
+use Vherbaut\Deja\Enums\UnstorableStrategy;
+use Vherbaut\Deja\Exceptions\InvalidRouteOptions;
+use Vherbaut\Deja\Exceptions\UnstorableResponse;
+use Vherbaut\Deja\Http\ResponseSerializer;
+use Vherbaut\Deja\Keys\KeyValidator;
+use Vherbaut\Deja\Scopes\ScopeRegistry;
+use Vherbaut\Deja\Support\DejaConfig;
+
+/** Makes a route idempotent: an HTTP adapter around the Coordinator. */
+final readonly class Idempotent
+{
+    /**
+     * Create the middleware.
+     *
+     * @param Container $container The container, used for per-route implementations.
+     * @param DejaConfig $config The package configuration.
+     * @param Coordinator $coordinator The coordinator.
+     * @param ScopeRegistry $scopes The scope registry.
+     * @param KeyValidator $validator The key validator.
+     * @param ResponseSerializer $serializer The response serializer.
+     * @param DejaManager $deja The manager, used to render errors.
+     */
+    public function __construct(
+        private Container $container,
+        private DejaConfig $config,
+        private Coordinator $coordinator,
+        private ScopeRegistry $scopes,
+        private KeyValidator $validator,
+        private ResponseSerializer $serializer,
+        private DejaManager $deja,
+    ) {}
+
+    /**
+     * Build the middleware string for a route; options are encoded so they survive route:cache.
+     *
+     * @param bool|null $required Whether a missing key is rejected with 400.
+     * @param int|null $ttl Seconds a completed response is replayed.
+     * @param int|null $lease Seconds a claim is held.
+     * @param string|null $scope A registered scope name or a ScopeResolver class name.
+     * @param string|null $format The required key format: "any" or "uuid".
+     * @param list<int|string> $store Statuses to store on this route, such as [409] or ["5xx"].
+     * @param list<int|string> $dontStore Statuses never to store on this route.
+     * @param class-string<KeyResolver>|null $keyResolver A KeyResolver class for this route.
+     * @param class-string<Fingerprinter>|null $fingerprinter A Fingerprinter class for this route.
+     * @param class-string<ResponsePolicy>|null $responsePolicy A ResponsePolicy class for this route.
+     * @return string The middleware definition.
+     *
+     * @throws InvalidRouteOptions When an option is invalid.
+     */
+    public static function using(
+        ?bool $required = null,
+        ?int $ttl = null,
+        ?int $lease = null,
+        ?string $scope = null,
+        ?string $format = null,
+        array $store = [],
+        array $dontStore = [],
+        ?string $keyResolver = null,
+        ?string $fingerprinter = null,
+        ?string $responsePolicy = null,
+    ): string {
+        $encoded = (new RouteOptions(
+            required: $required,
+            ttl: $ttl,
+            lease: $lease,
+            scope: $scope,
+            format: $format,
+            store: $store,
+            dontStore: $dontStore,
+            keyResolver: $keyResolver,
+            fingerprinter: $fingerprinter,
+            responsePolicy: $responsePolicy,
+        ))->encode();
+
+        return $encoded === '' ? self::class : self::class.':'.$encoded;
+    }
+
+    /**
+     * Run the request at most once per key, replay it, or answer with a problem.
+     *
+     * @param Request $request The incoming request.
+     * @param Closure(Request): Response $next The rest of the pipeline.
+     * @param string|null $options The encoded route options.
+     * @return Response The response.
+     */
+    public function handle(Request $request, Closure $next, ?string $options = null): Response
+    {
+        if (! in_array($request->getMethod(), $this->config->methods(), true)) {
+            return $next($request);
+        }
+
+        $routeOptions = RouteOptions::decode($options);
+        $clientKey = $this->keyResolver($routeOptions)->resolve($request, $routeOptions);
+
+        if ($clientKey === null) {
+            return ($routeOptions->required ?? $this->config->required())
+                ? $this->problem(new Problem(ProblemType::MissingKey, replacements: ['header' => $this->config->header()]), $request)
+                : $next($request);
+        }
+
+        if (! $this->validator->isValid($clientKey, $routeOptions)) {
+            return $this->problem($this->invalidKey($routeOptions), $request);
+        }
+
+        $key = new IdempotencyKey(
+            scope: $this->scopes->resolver($routeOptions->scope ?? $this->config->scope())->resolve($request),
+            method: $request->getMethod(),
+            host: strtolower($request->getHost()),
+            path: $request->getPathInfo(),
+            clientKey: $clientKey,
+        );
+        $policy = $this->responsePolicy($routeOptions);
+
+        $outcome = $this->coordinator->run(
+            key: $key,
+            fingerprint: $this->fingerprinter($routeOptions)->fingerprint($request, $routeOptions),
+            leaseSeconds: $routeOptions->lease ?? $this->config->lease(),
+            ttl: $routeOptions->ttl ?? $this->config->ttl(),
+            callback: fn (): Response => $next($request),
+            decide: fn (Response $response): Decision => $this->decide($response, $policy, $routeOptions),
+        );
+
+        return match (true) {
+            $outcome instanceof Executed && $outcome->value instanceof Response => $outcome->value,
+            $outcome instanceof Replayed => $this->serializer->toResponse($outcome->result),
+            $outcome instanceof Busy => $this->problem(new Problem(
+                ProblemType::KeyInProgress,
+                headers: ['Retry-After' => (string) $outcome->retryAfter],
+                replacements: ['seconds' => $outcome->retryAfter],
+            ), $request),
+            $outcome instanceof Mismatched => $this->problem(new Problem(ProblemType::FingerprintMismatch), $request),
+            default => throw new LogicException('Unexpected idempotency outcome ['.$outcome::class.'].'),
+        };
+    }
+
+    /**
+     * Decide whether the response is stored or its key released.
+     *
+     * @param Response $response The response produced by the route.
+     * @param ResponsePolicy $policy The response policy of the route.
+     * @param RouteOptions $options The route options.
+     * @return Decision The decision.
+     */
+    private function decide(Response $response, ResponsePolicy $policy, RouteOptions $options): Decision
+    {
+        if (! $policy->shouldStore($response, $options)) {
+            return Decision::release(ReleaseReason::Status);
+        }
+
+        $stored = $this->serializer->toStoredResult($response);
+
+        if (! $stored instanceof StoredResult) {
+            return Decision::release(
+                ReleaseReason::NotStorable,
+                $this->config->unstorable() === UnstorableStrategy::Reject ? UnstorableResponse::of($response::class) : null,
+            );
+        }
+
+        return Decision::store($stored);
+    }
+
+    /**
+     * Build the invalid key problem with the rules of the route.
+     *
+     * @param RouteOptions $options The route options.
+     * @return Problem The problem.
+     */
+    private function invalidKey(RouteOptions $options): Problem
+    {
+        $format = $options->keyFormat() ?? $this->config->format();
+
+        return new Problem(ProblemType::InvalidKey, replacements: [
+            'max' => $this->config->maxLength(),
+            'format' => $format === KeyFormat::Uuid ? ' and a UUID' : '',
+        ]);
+    }
+
+    /**
+     * Render a problem through the manager.
+     *
+     * @param Problem $problem The problem.
+     * @param Request $request The request.
+     * @return Response The error response.
+     */
+    private function problem(Problem $problem, Request $request): Response
+    {
+        return $this->deja->renderProblem($problem, $request);
+    }
+
+    /**
+     * Resolve the key resolver of the route.
+     *
+     * @param RouteOptions $options The route options.
+     * @return KeyResolver The resolver.
+     */
+    private function keyResolver(RouteOptions $options): KeyResolver
+    {
+        $resolver = $this->container->make($options->keyResolver ?? KeyResolver::class);
+
+        return $resolver instanceof KeyResolver
+            ? $resolver
+            : throw InvalidRouteOptions::because('keyResolver must implement '.KeyResolver::class.'.');
+    }
+
+    /**
+     * Resolve the fingerprinter of the route.
+     *
+     * @param RouteOptions $options The route options.
+     * @return Fingerprinter The fingerprinter.
+     */
+    private function fingerprinter(RouteOptions $options): Fingerprinter
+    {
+        $fingerprinter = $this->container->make($options->fingerprinter ?? Fingerprinter::class);
+
+        return $fingerprinter instanceof Fingerprinter
+            ? $fingerprinter
+            : throw InvalidRouteOptions::because('fingerprinter must implement '.Fingerprinter::class.'.');
+    }
+
+    /**
+     * Resolve the response policy of the route.
+     *
+     * @param RouteOptions $options The route options.
+     * @return ResponsePolicy The policy.
+     */
+    private function responsePolicy(RouteOptions $options): ResponsePolicy
+    {
+        $policy = $this->container->make($options->responsePolicy ?? ResponsePolicy::class);
+
+        return $policy instanceof ResponsePolicy
+            ? $policy
+            : throw InvalidRouteOptions::because('responsePolicy must implement '.ResponsePolicy::class.'.');
+    }
+}
