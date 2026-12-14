@@ -8,6 +8,9 @@ use Illuminate\Contracts\Container\Container;
 use Illuminate\Routing\Router;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\View\Compilers\BladeCompiler;
+use Vherbaut\Deja\Console\ForgetCommand;
+use Vherbaut\Deja\Console\ListCommand;
+use Vherbaut\Deja\Console\PruneCommand;
 use Vherbaut\Deja\Contracts\Fingerprinter;
 use Vherbaut\Deja\Contracts\IdempotencyStore;
 use Vherbaut\Deja\Contracts\KeyResolver;
@@ -19,7 +22,7 @@ use Vherbaut\Deja\Scopes\ScopeRegistry;
 use Vherbaut\Deja\Stores\StoreFactory;
 use Vherbaut\Deja\Support\DejaConfig;
 
-/** Registers laravel-deja bindings, configuration, migration, translations, middleware alias and Blade directive. */
+/** Registers laravel-deja bindings, configuration, migrations, translations, commands, middleware alias and Blade directive. */
 final class DejaServiceProvider extends ServiceProvider
 {
     /**
@@ -58,6 +61,7 @@ final class DejaServiceProvider extends ServiceProvider
             $this->publishes([__DIR__.'/../config/deja.php' => $this->app->configPath('deja.php')], 'deja-config');
             $this->publishesMigrations([__DIR__.'/../database/migrations' => $this->app->databasePath('migrations')], 'deja-migrations');
             $this->publishes([__DIR__.'/../lang' => $this->app->langPath('vendor/deja')], 'deja-translations');
+            $this->commands([ListCommand::class, ForgetCommand::class, PruneCommand::class]);
         }
 
         $this->app->make(Router::class)->aliasMiddleware('deja', Idempotent::class);
