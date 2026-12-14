@@ -54,6 +54,7 @@ final readonly class Coordinator
      * @param int $ttl How long a stored result is kept.
      * @param Closure(): TResult $callback The work to protect.
      * @param Closure(TResult): Decision $decide Decides whether the callback result is stored or the key released.
+     * @param bool $announceBusy Whether a key in progress dispatches KeyInProgress; false when polling the same key again.
      * @return Outcome Executed, Replayed, Busy or Mismatched.
      *
      * @throws LogicException When the store returns an unknown claim result.
@@ -65,6 +66,7 @@ final readonly class Coordinator
         int $ttl,
         Closure $callback,
         Closure $decide,
+        bool $announceBusy = true,
     ): Outcome {
         $claim = $this->store->claim($key, $fingerprint, $leaseSeconds);
         $record = $claim->record();
@@ -76,7 +78,9 @@ final readonly class Coordinator
         }
 
         if ($claim instanceof InProgress) {
-            $this->events->dispatch(new KeyInProgress($record));
+            if ($announceBusy) {
+                $this->events->dispatch(new KeyInProgress($record));
+            }
 
             return new Busy($record, $claim->retryAfter(Date::now()->getTimestamp()));
         }

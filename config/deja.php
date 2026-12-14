@@ -208,6 +208,21 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Browser wait
+    |--------------------------------------------------------------------------
+    |
+    | A double click sends the second submission while the first one still
+    | runs. A request that accepts HTML waits up to "browser_wait" seconds
+    | for the first one to finish, then gets its response replayed, such as
+    | the redirect of a form. API clients get the 409 with Retry-After at
+    | once, as do browsers once the wait is over. Null never waits.
+    |
+    */
+
+    'browser_wait' => 5,
+
+    /*
+    |--------------------------------------------------------------------------
     | Implementations
     |--------------------------------------------------------------------------
     |
