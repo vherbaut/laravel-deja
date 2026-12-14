@@ -19,6 +19,7 @@ use Vherbaut\Deja\Contracts\ResponsePolicy;
 use Vherbaut\Deja\Exceptions\InvalidConfiguration;
 use Vherbaut\Deja\Http\Middleware\Idempotent;
 use Vherbaut\Deja\Scopes\ScopeRegistry;
+use Vherbaut\Deja\Stores\DriverRegistry;
 use Vherbaut\Deja\Stores\StoreFactory;
 use Vherbaut\Deja\Support\DejaConfig;
 
@@ -37,6 +38,7 @@ final class DejaServiceProvider extends ServiceProvider
         $this->app->singleton(DejaConfig::class);
         $this->app->singleton(ScopeRegistry::class);
         $this->app->singleton(DejaManager::class);
+        $this->app->singleton(DriverRegistry::class);
         $this->app->singleton(
             IdempotencyStore::class,
             static fn (Container $app): IdempotencyStore => $app->make(StoreFactory::class)->make(),

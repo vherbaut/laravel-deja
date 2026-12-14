@@ -19,6 +19,7 @@ use Vherbaut\Deja\Testing\DejaFake;
  * @method static void renderErrorsUsing(\Closure|null $renderer)
  * @method static \Symfony\Component\HttpFoundation\Response renderProblem(\Vherbaut\Deja\Data\Problem $problem, \Illuminate\Http\Request $request)
  * @method static \Illuminate\Support\HtmlString field()
+ * @method static void extend(string $driver, \Closure $factory)
  * @method static \Vherbaut\Deja\Contracts\IdempotencyStore store()
  * @method static void assertReplayed(string $path, int|null $times = null)
  * @method static void assertStored(string $path, int|null $times = null)

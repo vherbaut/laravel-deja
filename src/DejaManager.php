@@ -15,6 +15,7 @@ use Vherbaut\Deja\Contracts\ProblemRenderer;
 use Vherbaut\Deja\Contracts\ScopeResolver;
 use Vherbaut\Deja\Data\Problem;
 use Vherbaut\Deja\Scopes\ScopeRegistry;
+use Vherbaut\Deja\Stores\DriverRegistry;
 use Vherbaut\Deja\Support\DejaConfig;
 
 /** The root of the Deja facade: scope registration, error rendering, the Blade field and the store. */
@@ -89,6 +90,20 @@ final class DejaManager
             htmlspecialchars($this->config->input(), ENT_QUOTES),
             Str::uuid()->toString(),
         ));
+    }
+
+    /**
+     * Add a store driver, selected by setting deja.store to its name.
+     *
+     * @param string $driver The driver name.
+     * @param Closure(Container): IdempotencyStore $factory Builds the store from the container.
+     *
+     * @return void
+     */
+    public function extend(string $driver, Closure $factory): void
+    {
+        $this->container->make(DriverRegistry::class)->extend($driver, $factory);
+        $this->container->forgetInstance(IdempotencyStore::class);
     }
 
     /**
