@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Vherbaut\Deja\Http;
 
 use Illuminate\Http\Request;
+use Illuminate\Support\ViewErrorBag;
 use Psr\Log\LoggerInterface;
 use Vherbaut\Deja\Support\JsonValue;
 
@@ -19,6 +20,28 @@ final readonly class SessionFlash
     public function __construct(
         private LoggerInterface $logger,
     ) {}
+
+    /**
+     * Tell whether the request flashed validation errors, as a failed form validation does before redirecting back.
+     *
+     * @param Request $request The request that just ran.
+     * @return bool True when a non empty error bag was flashed.
+     */
+    public function hasValidationErrors(Request $request): bool
+    {
+        if (! $request->hasSession()) {
+            return false;
+        }
+
+        $session = $request->session();
+        $keys = $session->get('_flash.new', []);
+        $errors = $session->get('errors');
+
+        return is_array($keys)
+            && in_array('errors', $keys, true)
+            && $errors instanceof ViewErrorBag
+            && $errors->any();
+    }
 
     /**
      * Read the data flashed during the request, keeping JSON values only.

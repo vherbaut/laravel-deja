@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace Vherbaut\Deja\Scopes;
 
 use Illuminate\Auth\AuthenticationException;
+use Illuminate\Auth\SessionGuard;
 use Illuminate\Contracts\Auth\Factory as AuthFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Vherbaut\Deja\Contracts\ScopeResolver;
 use Vherbaut\Deja\Data\Scope;
+use Vherbaut\Deja\Exceptions\InvalidConfiguration;
 use Vherbaut\Deja\Support\DejaConfig;
 
 /**
@@ -40,6 +42,7 @@ final readonly class TokenScope implements ScopeResolver
      * @return Scope The token scope, or the user, ip or global scope.
      *
      * @throws AuthenticationException When no token is found and no fallback is configured.
+     * @throws InvalidConfiguration When a bearer token reaches a session guard, which cannot read it.
      */
     public function resolve(Request $request): Scope
     {
@@ -48,6 +51,8 @@ final readonly class TokenScope implements ScopeResolver
         if ($id !== null) {
             return new Scope('token', $id);
         }
+
+        $this->ensureGuardCanReadBearerTokens($request);
 
         return match ($this->config->tokenFallback()) {
             'user' => $this->user->resolve($request),
@@ -76,5 +81,25 @@ final readonly class TokenScope implements ScopeResolver
         $key = $token instanceof Model ? $token->getKey() : null;
 
         return is_scalar($key) ? (string) $key : null;
+    }
+
+    /**
+     * Refuse to fall back when a bearer token was sent to a session guard, which never reads it.
+     *
+     * Without this check, a route missing auth:sanctum would silently scope every token by user or IP address.
+     *
+     * @param Request $request The request.
+     *
+     * @return void
+     *
+     * @throws InvalidConfiguration When the request carries a bearer token and the guard is a session guard.
+     */
+    private function ensureGuardCanReadBearerTokens(Request $request): void
+    {
+        $guard = $this->auth->guard($this->config->tokenGuard());
+
+        if ($request->bearerToken() !== null && $guard instanceof SessionGuard) {
+            throw InvalidConfiguration::bearerTokenOnSessionGuard($this->config->tokenGuard() ?? 'default');
+        }
     }
 }

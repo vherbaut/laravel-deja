@@ -325,6 +325,16 @@ final readonly class DejaConfig
     }
 
     /**
+     * Return how long a browser request waits for the same key to finish before answering 409.
+     *
+     * @return int|null The wait in seconds, or null to answer 409 at once.
+     */
+    public function browserWait(): ?int
+    {
+        return $this->nullablePositiveInt('browser_wait');
+    }
+
+    /**
      * Return the header that marks replayed responses.
      *
      * @return string The header name.

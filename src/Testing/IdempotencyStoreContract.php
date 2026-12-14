@@ -28,16 +28,20 @@ trait IdempotencyStoreContract
     abstract protected function makeStore(): IdempotencyStore;
 
     /**
-     * An absent key is claimed with a fresh owner token.
+     * An absent key is claimed with an owner token, never empty and never given twice.
      *
      * @return void
      */
     public function test_it_claims_an_absent_key(): void
     {
-        $first = $this->makeStore()->claim($this->contractKey(), 'fp', 30);
+        $store = $this->makeStore();
+        $first = $store->claim($this->contractKey(), 'fp', 30);
+        $second = $store->claim($this->contractKey('/orders/2'), 'fp', 30);
 
         $this->assertInstanceOf(Claimed::class, $first);
-        $this->assertSame(40, strlen($first->owner));
+        $this->assertInstanceOf(Claimed::class, $second);
+        $this->assertNotSame('', $first->owner);
+        $this->assertNotSame($first->owner, $second->owner);
     }
 
     /**
