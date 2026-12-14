@@ -1,8 +1,13 @@
 # laravel-deja
 
-L'idempotence pour Laravel. Une requête, un job en file ou un bloc de code qui porte la même clé ne s'exécute qu'une fois, et chaque répétition reçoit le premier résultat.
+> **[Read in English](README.md)**
 
-[Read in English](README.md)
+[![Latest Version on Packagist](https://img.shields.io/packagist/v/vherbaut/laravel-deja.svg?style=flat-square)](https://packagist.org/packages/vherbaut/laravel-deja)
+[![Tests](https://img.shields.io/github/actions/workflow/status/vherbaut/laravel-deja/tests.yml?branch=main&label=tests&style=flat-square)](https://github.com/vherbaut/laravel-deja/actions/workflows/tests.yml)
+[![Total Downloads](https://img.shields.io/packagist/dt/vherbaut/laravel-deja.svg?style=flat-square)](https://packagist.org/packages/vherbaut/laravel-deja)
+[![License](https://img.shields.io/packagist/l/vherbaut/laravel-deja.svg?style=flat-square)](LICENSE)
+
+L'idempotence pour Laravel. Une requête, un job en file ou un bloc de code qui porte la même clé ne s'exécute qu'une fois, et chaque répétition reçoit le premier résultat.
 
 ```php
 Route::post('/payments', StorePaymentController::class)
