@@ -123,7 +123,7 @@ public function store(CheckoutRequest $request): RedirectResponse
 }
 ```
 
-`@deja` place une nouvelle clé dans un champ caché à chaque affichage du formulaire. Un double clic envoie deux fois la même clé : la commande n'est passée qu'une fois, et la seconde soumission reçoit la même redirection, avec le message « Commande enregistrée » flashé à nouveau. Si le second clic arrive pendant que le premier s'exécute encore, le navigateur l'attend (jusqu'à `browser_wait` secondes) au lieu de recevoir une `409`.
+`@deja` place une nouvelle clé dans un champ caché à chaque affichage du formulaire. Un double clic envoie deux fois la même clé, et la commande n'est passée qu'une fois. Une seconde soumission qui arrive après la fin de la première reçoit la même redirection, avec le message « Commande enregistrée » flashé à nouveau. Si elle arrive pendant que la première s'exécute encore, elle reçoit tout de suite la page d'erreur `409`, sauf si `browser_wait` est réglé : le navigateur attend alors la première et reçoit la même redirection.
 
 ### Des webhooks livrés plusieurs fois
 
@@ -254,12 +254,12 @@ Par défaut, seuls `POST`, `PUT`, `PATCH` et `DELETE` sont protégés (`methods`
 | --- | --- |
 | Première requête avec une clé | Exécutée, la réponse est stockée |
 | Même clé, même contenu, terminée | La réponse stockée, avec `Idempotency-Replayed: true` |
-| Même clé, encore en cours | `409` avec `Retry-After`, le temps restant du bail. Un navigateur attend d'abord la première requête jusqu'à `browser_wait` secondes, puis reçoit sa réponse |
+| Même clé, encore en cours | `409` avec `Retry-After`, le temps restant du bail. Si `browser_wait` est réglé, un navigateur attend d'abord la première requête, puis reçoit sa réponse |
 | Même clé, autre contenu | `422` |
 | Pas de clé sur une route qui l'exige | `400` |
 | Clé trop longue, non imprimable, ou pas un UUID quand il est exigé | `400` |
 
-Les erreurs sont des documents `application/problem+json` ([RFC 9457](https://www.rfc-editor.org/rfc/rfc9457)) :
+Une navigation de navigateur, c'est-à-dire une requête qui demande `text/html` sans attendre de JSON, comme l'envoi d'un formulaire, reçoit la page d'erreur de l'application, rendue comme un `abort(409)`. Personnalisez-la avec `resources/views/errors/409.blade.php` (et `400`, `422`), où `$exception->getMessage()` contient le détail traduit. Les clients d'API et JavaScript reçoivent des documents `application/problem+json` ([RFC 9457](https://www.rfc-editor.org/rfc/rfc9457)) :
 
 ```json
 {
@@ -342,8 +342,8 @@ Un double clic ou une nouvelle soumission envoie la même clé : la commande n'e
 
 * Le jeton CSRF est exclu de l'empreinte, pour qu'une session renouvelée ne transforme pas une nouvelle soumission en `422`.
 * Les données flashées en session, comme `redirect()->with('status', 'Enregistré')`, sont stockées puis flashées à nouveau au rejeu : le formulaire soumis une seconde fois affiche toujours son message (`replay_flash`).
-* Une erreur de validation n'est pas stockée : la redirection vers le formulaire, avec ses erreurs, libère la clé, et l'utilisateur corrige le formulaire puis le renvoie avec la même clé.
-* Lors d'un double clic, si la seconde soumission arrive pendant que la première s'exécute encore, elle attend la première (jusqu'à `browser_wait` secondes, 5 par défaut) et reçoit la même redirection.
+* Un échec de validation n'est pas stocké : la redirection de Laravel vers le formulaire libère la clé, et l'utilisateur corrige le formulaire puis le renvoie avec la même clé. Une redirection avec des erreurs que vous flashez vous-même, comme `back()->withErrors(...)`, est stockée comme toute autre réponse, car la route a peut-être déjà débité ou enregistré quelque chose ; ses erreurs sont flashées à nouveau au rejeu.
+* Une seconde soumission qui arrive pendant que la première s'exécute encore reçoit tout de suite la page d'erreur `409`, et le navigateur l'affiche alors que la commande est bien passée. Réglez `browser_wait` (2 secondes suffisent souvent) pour qu'elle attende la première et reçoive la même redirection. Chaque requête en attente occupe un processus PHP jusqu'à cette durée : gardez-la courte avec peu de processus, ou désactivez le bouton d'envoi après le premier clic.
 
 ## Scopes
 
@@ -541,7 +541,7 @@ Deja::renderErrorsUsing(fn (Problem $problem, Request $request) => response()->j
 ], $problem->status, $problem->headers));
 ```
 
-Ou liez votre propre `ProblemRenderer` dans `problem_renderer`. Les messages viennent des traductions `deja::errors` ; publiez-les avec `--tag=deja-translations` pour changer leur formulation ou ajouter une langue.
+Ou liez votre propre `ProblemRenderer` dans `problem_renderer`. Le renderer par défaut confie les navigations de navigateur au gestionnaire d'exceptions de l'application : `resources/views/errors/{status}.blade.php` les met en forme. Les messages viennent des traductions `deja::errors` ; publiez-les avec `--tag=deja-translations` pour changer leur formulation ou ajouter une langue.
 
 ## Types d'erreur
 
@@ -616,7 +616,7 @@ Route::post('/bookings', StoreBookingController::class)
 | `replay_flash` | `true` | Rejouer les données flashées en session |
 | `strip_headers` | `[]` | En-têtes jamais rejoués, en plus de `Date` et `Set-Cookie` |
 | `replay_header` | `Idempotency-Replayed` | En-tête qui marque les réponses rejouées |
-| `browser_wait` | `5` | Secondes pendant lesquelles un navigateur attend une clé en cours avant de recevoir `409`, `null` n'attend jamais |
+| `browser_wait` | `null` | Secondes pendant lesquelles un navigateur attend une clé en cours avant de recevoir `409` ; chaque requête en attente occupe un processus PHP. `null` n'attend jamais |
 | `key_resolver`, `fingerprinter`, `response_policy`, `problem_renderer` | Classes fournies | Voir [Extension](#extension) |
 
 ## Sécurité
@@ -630,7 +630,7 @@ Signalez les failles comme décrit dans [SECURITY.md](SECURITY.md).
 
 ## Mise à jour
 
-Voir le [CHANGELOG.md](CHANGELOG.md) pour les changements de chaque version et les étapes de mise à jour depuis la 0.1.
+Voir le [CHANGELOG.md](CHANGELOG.md) pour les changements de chaque version et les étapes de mise à jour depuis la 0.1, la 1.0 et la 1.1.
 
 ## Licence
 

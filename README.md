@@ -123,7 +123,7 @@ public function store(CheckoutRequest $request): RedirectResponse
 }
 ```
 
-`@deja` puts a fresh key in a hidden field each time the form is rendered. A double click sends the same key twice: the order is placed once, and the second submission gets the same redirect, with the "Order placed" message flashed again. When the second click arrives while the first one still runs, the browser waits for it (up to `browser_wait` seconds) instead of getting a `409`.
+`@deja` puts a fresh key in a hidden field each time the form is rendered. A double click sends the same key twice, and the order is placed once. A second submission that arrives after the first one finished gets the same redirect, with the "Order placed" message flashed again. One that arrives while the first one still runs gets the `409` error page at once, unless `browser_wait` is set: the browser then waits for the first one and gets the same redirect.
 
 ### Webhooks delivered more than once
 
@@ -254,12 +254,12 @@ Only `POST`, `PUT`, `PATCH` and `DELETE` are protected by default (`methods` in 
 | --- | --- |
 | First request with a key | Runs, the response is stored |
 | Same key, same payload, finished | The stored response, with `Idempotency-Replayed: true` |
-| Same key, still running | `409` with `Retry-After`, the time left on the lease. A browser first waits up to `browser_wait` seconds for the first request, then gets its response |
+| Same key, still running | `409` with `Retry-After`, the time left on the lease. With `browser_wait` set, a browser first waits for the first request, then gets its response |
 | Same key, another payload | `422` |
 | No key on a required route | `400` |
 | Key too long, not printable, or not a UUID when required | `400` |
 
-Errors are `application/problem+json` documents ([RFC 9457](https://www.rfc-editor.org/rfc/rfc9457)):
+A browser navigation, a request that asks for `text/html` and does not expect JSON such as a form submission, gets the error page of the app, rendered like an `abort(409)`. Style it with `resources/views/errors/409.blade.php` (and `400`, `422`), where `$exception->getMessage()` holds the translated detail. API and JavaScript clients get `application/problem+json` documents ([RFC 9457](https://www.rfc-editor.org/rfc/rfc9457)):
 
 ```json
 {
@@ -342,8 +342,8 @@ A double click or a resubmission sends the same key, so the order is created onc
 
 * The CSRF token is left out of the fingerprint, so a refreshed session does not turn a resubmission into a `422`.
 * Flashed session data such as `redirect()->with('status', 'Saved')` is stored and flashed again on replay, so the resubmitted form still shows its message (`replay_flash`).
-* A validation error is not stored: the redirect back to the form, with its errors, releases the key, so the user fixes the form and submits it again with the same key.
-* A double click whose second submission arrives while the first one still runs waits for the first one (up to `browser_wait` seconds, 5 by default) and gets the same redirect.
+* A failed validation is not stored: Laravel's redirect back to the form releases the key, so the user fixes the form and submits it again with the same key. A redirect with errors you flash yourself, such as `back()->withErrors(...)`, is stored like any other response, because the route may already have charged or saved something; its errors are flashed again on replay.
+* A second submission that arrives while the first one still runs gets the `409` error page at once, and the browser shows it even though the order went through. Set `browser_wait` (2 seconds is often enough) to make it wait for the first one and get the same redirect instead. Each waiting request holds a PHP worker for up to that long, so keep it short on small worker pools, or disable the submit button once clicked.
 
 ## Scopes
 
@@ -541,7 +541,7 @@ Deja::renderErrorsUsing(fn (Problem $problem, Request $request) => response()->j
 ], $problem->status, $problem->headers));
 ```
 
-Or bind your own `ProblemRenderer` in `problem_renderer`. Messages come from the `deja::errors` translations; publish them with `--tag=deja-translations` to change the wording or add a language.
+Or bind your own `ProblemRenderer` in `problem_renderer`. The default renderer sends browser navigations to the exception handler of the app, so `resources/views/errors/{status}.blade.php` styles them. Messages come from the `deja::errors` translations; publish them with `--tag=deja-translations` to change the wording or add a language.
 
 ## Error types
 
@@ -627,7 +627,7 @@ Route::post('/bookings', StoreBookingController::class)
 | `replay_flash` | `true` | Replay flashed session data |
 | `strip_headers` | `[]` | Headers never replayed, on top of `Date` and `Set-Cookie` |
 | `replay_header` | `Idempotency-Replayed` | Header marking replayed responses |
-| `browser_wait` | `5` | Seconds a browser waits for a key in progress before getting `409`, `null` never waits |
+| `browser_wait` | `null` | Seconds a browser waits for a key in progress before getting `409`; each waiting request holds a PHP worker. `null` never waits |
 | `key_resolver`, `fingerprinter`, `response_policy`, `problem_renderer` | Built in classes | See [Extending](#extending) |
 
 ## Security notes
@@ -641,7 +641,7 @@ Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
 
 ## Upgrading
 
-See [CHANGELOG.md](CHANGELOG.md) for the changes of each release and the steps to upgrade from 0.1.
+See [CHANGELOG.md](CHANGELOG.md) for the changes of each release and the steps to upgrade from 0.1, 1.0 and 1.1.
 
 ## Licence
 
