@@ -1,8 +1,13 @@
 # laravel-deja
 
-Idempotency for Laravel. A request, a queued job or a block of code carrying the same key runs once, and every repeat gets the first result back.
+> **[Lire en français](README.fr.md)**
 
-[Lire en français](README.fr.md)
+[![Latest Version on Packagist](https://img.shields.io/packagist/v/vherbaut/laravel-deja.svg?style=flat-square)](https://packagist.org/packages/vherbaut/laravel-deja)
+[![Tests](https://img.shields.io/github/actions/workflow/status/vherbaut/laravel-deja/tests.yml?branch=main&label=tests&style=flat-square)](https://github.com/vherbaut/laravel-deja/actions/workflows/tests.yml)
+[![Total Downloads](https://img.shields.io/packagist/dt/vherbaut/laravel-deja.svg?style=flat-square)](https://packagist.org/packages/vherbaut/laravel-deja)
+[![License](https://img.shields.io/packagist/l/vherbaut/laravel-deja.svg?style=flat-square)](LICENSE)
+
+Idempotency for Laravel. A request, a queued job or a block of code carrying the same key runs once, and every repeat gets the first result back.
 
 ```php
 Route::post('/payments', StorePaymentController::class)

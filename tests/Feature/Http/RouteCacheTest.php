@@ -26,6 +26,7 @@ PHP);
 
 it('keeps route options and named scopes after route:cache', function (): void {
     expect($this->app->routesAreCached())->toBeTrue();
+    $this->freezeTime();
 
     $first = $this->postJson('/teams/invoices', [], ['Idempotency-Key' => 'inv-1', 'X-Team' => 'blue']);
     $replay = $this->postJson('/teams/invoices', [], ['Idempotency-Key' => 'inv-1', 'X-Team' => 'blue']);

@@ -2,6 +2,10 @@
 
 All notable changes to laravel-deja are listed here. The project follows [Semantic Versioning](https://semver.org).
 
+## 1.0.2 (2026-12-14)
+
+* Add the Packagist, tests, downloads and licence badges to the README.
+
 ## 1.0.1 (2026-12-14)
 
 * README fixes.
