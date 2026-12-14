@@ -59,7 +59,7 @@ final class DejaServiceProvider extends ServiceProvider
 
         if ($this->app->runningInConsole()) {
             $this->publishes([__DIR__.'/../config/deja.php' => $this->app->configPath('deja.php')], 'deja-config');
-            $this->publishesMigrations([__DIR__.'/../database/migrations' => $this->app->databasePath('migrations')], 'deja-migrations');
+            $this->publishesMigrations($this->migrations(), 'deja-migrations');
             $this->publishes([__DIR__.'/../lang' => $this->app->langPath('vendor/deja')], 'deja-translations');
             $this->commands([ListCommand::class, ForgetCommand::class, PruneCommand::class]);
         }
@@ -89,5 +89,24 @@ final class DejaServiceProvider extends ServiceProvider
 
             return $implementation;
         });
+    }
+
+    /**
+     * Map each migration to its published path, in the order they must run.
+     *
+     * Files are listed one by one: older Laravel 11 releases publish a directory in filesystem order,
+     * which could date the meta column migration before the table it alters.
+     *
+     * @return array<string, string> The source and published paths.
+     */
+    private function migrations(): array
+    {
+        $migrations = [];
+
+        foreach (['2026_12_14_000000_create_deja_keys_table.php', '2026_12_14_000001_add_meta_to_deja_keys_table.php'] as $file) {
+            $migrations[__DIR__."/../database/migrations/{$file}"] = $this->app->databasePath("migrations/{$file}");
+        }
+
+        return $migrations;
     }
 }
