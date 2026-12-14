@@ -2,7 +2,7 @@
 
 All notable changes to laravel-deja are listed here. The project follows [Semantic Versioning](https://semver.org).
 
-## 1.0.0 (unreleased)
+## 1.0.0 (2026-12-14)
 
 ### Added
 
