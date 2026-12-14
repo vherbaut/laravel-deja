@@ -6,6 +6,7 @@ namespace Vherbaut\Deja\Http;
 
 use Illuminate\Http\Request;
 use Psr\Log\LoggerInterface;
+use Vherbaut\Deja\Support\JsonValue;
 
 /** Captures the session data flashed while a request ran, and flashes it again when the response is replayed. */
 final readonly class SessionFlash
@@ -43,7 +44,7 @@ final readonly class SessionFlash
 
             $value = $session->get($key);
 
-            if (self::isJson($value)) {
+            if (JsonValue::isPlain($value)) {
                 $flash[$key] = $value;
             } else {
                 $skipped[] = $key;
@@ -76,30 +77,5 @@ final readonly class SessionFlash
         foreach ($flash as $key => $value) {
             $request->session()->flash($key, $value);
         }
-    }
-
-    /**
-     * Tell whether a value survives a JSON round trip unchanged.
-     *
-     * @param mixed $value The value.
-     * @return bool True for null, finite scalars and arrays of them.
-     */
-    private static function isJson(mixed $value): bool
-    {
-        if (is_array($value)) {
-            foreach ($value as $item) {
-                if (! self::isJson($item)) {
-                    return false;
-                }
-            }
-
-            return true;
-        }
-
-        if (is_float($value)) {
-            return is_finite($value);
-        }
-
-        return $value === null || is_scalar($value);
     }
 }

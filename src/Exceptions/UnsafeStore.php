@@ -38,6 +38,18 @@ final class UnsafeStore extends LogicException
      */
     public static function unknownDriver(string $driver): self
     {
-        return new self("Unknown laravel-deja store [{$driver}]. Supported stores: database, cache.");
+        return new self("Unknown laravel-deja store [{$driver}]. Supported stores: database, redis, cache, or a driver added with Deja::extend().");
+    }
+
+    /**
+     * Build the exception for a Deja::extend() driver that returned something else than a store.
+     *
+     * @param string $driver The driver name.
+     * @param string $type The type it returned.
+     * @return self The exception.
+     */
+    public static function invalidDriver(string $driver, string $type): self
+    {
+        return new self("The laravel-deja driver [{$driver}] must return an IdempotencyStore, {$type} given.");
     }
 }

@@ -67,3 +67,16 @@ it('refuses empty or invalid field names', function (): void {
 it('refuses invalid header names', function (): void {
     new RouteOptions(withHeaders: ['X Account']);
 })->throws(InvalidRouteOptions::class, 'header');
+
+it('keeps the header and field a route reads its key from', function (): void {
+    $options = new RouteOptions(keyHeader: 'X-GitHub-Delivery', keyInput: 'data.id');
+
+    expect(RouteOptions::decode($options->encode()))->toEqual($options);
+});
+
+it('refuses an invalid key header or an empty key field', function (array $arguments): void {
+    new RouteOptions(...$arguments);
+})->with([
+    'header' => [['keyHeader' => 'X Delivery']],
+    'field' => [['keyInput' => '']],
+])->throws(InvalidRouteOptions::class);

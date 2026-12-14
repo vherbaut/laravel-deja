@@ -10,4 +10,5 @@ enum ReleaseReason: string
     case Status = 'status';
     case NotStorable = 'not_storable';
     case Exception = 'exception';
+    case JobUnfinished = 'job_unfinished';
 }

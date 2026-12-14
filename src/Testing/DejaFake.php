@@ -5,11 +5,14 @@ declare(strict_types=1);
 namespace Vherbaut\Deja\Testing;
 
 use Closure;
+use Illuminate\Container\Container;
+use Illuminate\Contracts\Container\Container as ContainerContract;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Http\Request;
 use Illuminate\Support\HtmlString;
 use PHPUnit\Framework\Assert;
 use Symfony\Component\HttpFoundation\Response;
+use Vherbaut\Deja\Contracts\IdempotencyStore;
 use Vherbaut\Deja\Contracts\ScopeResolver;
 use Vherbaut\Deja\Data\KeyRecord;
 use Vherbaut\Deja\Data\Problem;
@@ -102,6 +105,20 @@ final class DejaFake
     }
 
     /**
+     * Run a block of code once per key through the real manager, on the in-memory store.
+     *
+     * @param string $key The key.
+     * @param Closure(): mixed $callback The work to run once.
+     * @param int|null $ttl Seconds the value is replayed.
+     * @param int|null $lease Seconds the key is held while the callback runs.
+     * @return mixed The value of the callback.
+     */
+    public function once(string $key, Closure $callback, ?int $ttl = null, ?int $lease = null): mixed
+    {
+        return $this->manager->once($key, $callback, $ttl, $lease);
+    }
+
+    /**
      * Register a named scope on the real manager.
      *
      * @param string $name The scope name.
@@ -146,6 +163,20 @@ final class DejaFake
     public function field(): HtmlString
     {
         return $this->manager->field();
+    }
+
+    /**
+     * Add a store driver on the real manager; the fake keeps its in-memory store.
+     *
+     * @param string $driver The driver name.
+     * @param Closure(ContainerContract): IdempotencyStore $factory Builds the store.
+     *
+     * @return void
+     */
+    public function extend(string $driver, Closure $factory): void
+    {
+        $this->manager->extend($driver, $factory);
+        Container::getInstance()->instance(IdempotencyStore::class, $this->store);
     }
 
     /**
