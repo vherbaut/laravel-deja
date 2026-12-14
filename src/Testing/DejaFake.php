@@ -14,12 +14,13 @@ use Vherbaut\Deja\Contracts\ScopeResolver;
 use Vherbaut\Deja\Data\KeyRecord;
 use Vherbaut\Deja\Data\Problem;
 use Vherbaut\Deja\DejaManager;
+use Vherbaut\Deja\Events\FingerprintMismatch;
 use Vherbaut\Deja\Events\KeyInProgress;
 use Vherbaut\Deja\Events\ResponseReplayed;
 use Vherbaut\Deja\Events\ResponseStored;
 use Vherbaut\Deja\Stores\InMemoryStore;
 
-/** Replaces the store with an in-memory one and records replays, stored responses and conflicts for assertions. */
+/** Replaces the store with an in-memory one and records replays, stored responses and conflicts (409 and 422) for assertions. */
 final class DejaFake
 {
     /** @var array<string, list<KeyRecord>> */
@@ -27,6 +28,7 @@ final class DejaFake
         ResponseReplayed::class => [],
         ResponseStored::class => [],
         KeyInProgress::class => [],
+        FingerprintMismatch::class => [],
     ];
 
     /**
@@ -42,7 +44,7 @@ final class DejaFake
         Dispatcher $events,
     ) {
         foreach (array_keys($this->recorded) as $event) {
-            $events->listen($event, function (ResponseReplayed|ResponseStored|KeyInProgress $fired): void {
+            $events->listen($event, function (ResponseReplayed|ResponseStored|KeyInProgress|FingerprintMismatch $fired): void {
                 $this->recorded[$fired::class][] = $fired->record;
             });
         }
@@ -87,7 +89,7 @@ final class DejaFake
     }
 
     /**
-     * Assert that a request of the path got a 409 because its key was still in progress.
+     * Assert that a request of the path was refused: 409 while its key was in progress, or 422 for a key reused with another request.
      *
      * @param string $path The request path.
      * @param int|null $times The exact number of conflicts, or null for at least one.
@@ -96,7 +98,7 @@ final class DejaFake
      */
     public function assertConflict(string $path, ?int $times = null): void
     {
-        $this->assertCount(KeyInProgress::class, $path, $times, 'answered with a conflict');
+        $this->assertCount([KeyInProgress::class, FingerprintMismatch::class], $path, $times, 'answered with a conflict');
     }
 
     /**
@@ -159,17 +161,18 @@ final class DejaFake
     /**
      * Count the recorded events of a path and compare.
      *
-     * @param class-string $event The recorded event.
+     * @param class-string|list<class-string> $events The recorded events to count.
      * @param string $path The request path.
      * @param int|null $times The exact count, or null for at least one.
      * @param string $verb How the outcome reads in failure messages.
      *
      * @return void
      */
-    private function assertCount(string $event, string $path, ?int $times, string $verb): void
+    private function assertCount(string|array $events, string $path, ?int $times, string $verb): void
     {
         $path = '/'.ltrim($path, '/');
-        $count = count(array_filter($this->recorded[$event] ?? [], static fn (KeyRecord $record): bool => $record->path === $path));
+        $records = array_merge(...array_map(fn (string $event): array => $this->recorded[$event] ?? [], (array) $events));
+        $count = count(array_filter($records, static fn (KeyRecord $record): bool => $record->path === $path));
 
         if ($times === null) {
             Assert::assertGreaterThan(0, $count, "Expected [{$path}] to be {$verb}, but it was not.");

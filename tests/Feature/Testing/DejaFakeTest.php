@@ -89,3 +89,12 @@ it('still forwards the manager methods while faked', function (): void {
 
     expect((string) Deja::field())->toContain('_deja_key');
 });
+
+it('counts a key reused with another payload as a conflict', function (): void {
+    Deja::fake();
+
+    $this->postJson('/orders', ['amount' => 1], ['Idempotency-Key' => 'k1'])->assertCreated();
+    $this->postJson('/orders', ['amount' => 2], ['Idempotency-Key' => 'k1'])->assertStatus(422);
+
+    Deja::assertConflict('/orders', times: 1);
+});
