@@ -206,7 +206,7 @@ final class InMemoryStore implements IdempotencyStore
     }
 
     /**
-     * Read the record of a live processing key held by $owner.
+     * Read the record of a processing key held by $owner, even past its lease while nobody took it over.
      *
      * @param IdempotencyKey $key The key.
      * @param string $owner The owner token.
@@ -214,7 +214,7 @@ final class InMemoryStore implements IdempotencyStore
      */
     private function ownedRecord(IdempotencyKey $key, string $owner): ?KeyRecord
     {
-        $entry = $this->live($key->hash, self::now());
+        $entry = $this->entries[$key->hash] ?? null;
 
         if ($entry === null || $entry['owner'] !== $owner || $entry['record']->state !== KeyState::Processing) {
             return null;
