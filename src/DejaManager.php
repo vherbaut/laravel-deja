@@ -14,11 +14,14 @@ use Vherbaut\Deja\Contracts\IdempotencyStore;
 use Vherbaut\Deja\Contracts\ProblemRenderer;
 use Vherbaut\Deja\Contracts\ScopeResolver;
 use Vherbaut\Deja\Data\Problem;
+use Vherbaut\Deja\Once\OnceInProgress;
+use Vherbaut\Deja\Once\OnceRunner;
+use Vherbaut\Deja\Once\UnreplayableValue;
 use Vherbaut\Deja\Scopes\ScopeRegistry;
 use Vherbaut\Deja\Stores\DriverRegistry;
 use Vherbaut\Deja\Support\DejaConfig;
 
-/** The root of the Deja facade: scope registration, error rendering, the Blade field and the store. */
+/** The root of the Deja facade: once(), scope registration, store drivers, error rendering, the Blade field and the store. */
 final class DejaManager
 {
     /** @var (Closure(Problem, Request): Response)|null */
@@ -90,6 +93,23 @@ final class DejaManager
             htmlspecialchars($this->config->input(), ENT_QUOTES),
             Str::uuid()->toString(),
         ));
+    }
+
+    /**
+     * Run a block of code at most once per key and return its value, replayed on later calls.
+     *
+     * @param string $key The key, such as "invoice:42:send".
+     * @param Closure(): mixed $callback The work to run once; it must return null, a scalar or an array.
+     * @param int|null $ttl Seconds the value is replayed, the configured ttl when null.
+     * @param int|null $lease Seconds the key is held while the callback runs, the configured lease when null.
+     * @return mixed The value of the callback, now or from its first run.
+     *
+     * @throws OnceInProgress When the key is running elsewhere.
+     * @throws UnreplayableValue When the callback returned something JSON cannot hold.
+     */
+    public function once(string $key, Closure $callback, ?int $ttl = null, ?int $lease = null): mixed
+    {
+        return $this->container->make(OnceRunner::class)->run($key, $callback, $ttl, $lease);
     }
 
     /**

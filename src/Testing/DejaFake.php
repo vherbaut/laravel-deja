@@ -105,6 +105,20 @@ final class DejaFake
     }
 
     /**
+     * Run a block of code once per key through the real manager, on the in-memory store.
+     *
+     * @param string $key The key.
+     * @param Closure(): mixed $callback The work to run once.
+     * @param int|null $ttl Seconds the value is replayed.
+     * @param int|null $lease Seconds the key is held while the callback runs.
+     * @return mixed The value of the callback.
+     */
+    public function once(string $key, Closure $callback, ?int $ttl = null, ?int $lease = null): mixed
+    {
+        return $this->manager->once($key, $callback, $ttl, $lease);
+    }
+
+    /**
      * Register a named scope on the real manager.
      *
      * @param string $name The scope name.

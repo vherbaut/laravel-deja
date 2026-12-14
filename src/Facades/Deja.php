@@ -15,6 +15,7 @@ use Vherbaut\Deja\Testing\DejaFake;
 /**
  * Static access to the laravel-deja manager.
  *
+ * @method static mixed once(string $key, \Closure $callback, int|null $ttl = null, int|null $lease = null)
  * @method static void scope(string $name, string|\Closure $resolver)
  * @method static void renderErrorsUsing(\Closure|null $renderer)
  * @method static \Symfony\Component\HttpFoundation\Response renderProblem(\Vherbaut\Deja\Data\Problem $problem, \Illuminate\Http\Request $request)
