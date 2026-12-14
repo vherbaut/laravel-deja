@@ -11,4 +11,5 @@ enum ReleaseReason: string
     case NotStorable = 'not_storable';
     case Exception = 'exception';
     case JobUnfinished = 'job_unfinished';
+    case Validation = 'validation';
 }

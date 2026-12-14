@@ -231,6 +231,10 @@ final readonly class Idempotent
      */
     private function decide(Request $request, Response $response, ResponsePolicy $policy, RouteOptions $options): Decision
     {
+        if ($this->flash->hasValidationErrors($request)) {
+            return Decision::release(ReleaseReason::Validation);
+        }
+
         if (! $policy->shouldStore($response, $options)) {
             return Decision::release(ReleaseReason::Status);
         }
