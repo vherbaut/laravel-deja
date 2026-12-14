@@ -70,7 +70,7 @@ interface IdempotencyStore
     public function forgetWhere(KeyFilter $filter): int;
 
     /**
-     * List stored keys, without their bodies.
+     * List the keys that are still live (processing lease or result not expired), without their bodies.
      *
      * @param KeyFilter|null $filter The criteria, or null for every key.
      * @return iterable<KeyRecord> The matching records.

@@ -167,14 +167,17 @@ final readonly class DatabaseStore implements IdempotencyStore
     }
 
     /**
-     * Stream the matching records, oldest first.
+     * Stream the matching records that still hold their key, oldest first.
      *
      * @param KeyFilter|null $filter The criteria, or null for every key.
      * @return iterable<KeyRecord> The matching records.
      */
     public function list(?KeyFilter $filter = null): iterable
     {
-        $query = $this->filtered($filter ?? new KeyFilter)->select($this->metadataColumns())->orderBy('id');
+        $query = $this->filtered($filter ?? new KeyFilter)
+            ->where('expires_at', '>', self::now())
+            ->select($this->metadataColumns())
+            ->orderBy('id');
 
         foreach ($query->lazyById(500) as $row) {
             yield $this->hydrate($row);
