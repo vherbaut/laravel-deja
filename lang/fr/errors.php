@@ -7,6 +7,7 @@ return [
         'title' => 'Clé d\'idempotence requise',
         'detail' => 'Cette requête doit porter une clé d\'idempotence dans l\'en-tête :header.',
         'detail_field' => 'Cette requête doit porter une clé d\'idempotence dans le champ :field.',
+        'detail_form' => 'Ce formulaire doit porter une clé d\'idempotence : ajoutez la directive @deja à l\'intérieur.',
     ],
     'invalid_key' => [
         'title' => 'Clé d\'idempotence invalide',

@@ -259,7 +259,7 @@ Par défaut, seuls `POST`, `PUT`, `PATCH` et `DELETE` sont protégés (`methods`
 | Pas de clé sur une route qui l'exige | `400` |
 | Clé trop longue, non imprimable, ou pas un UUID quand il est exigé | `400` |
 
-Une navigation de navigateur, c'est-à-dire une requête qui demande `text/html` sans attendre de JSON, comme l'envoi d'un formulaire, reçoit la page d'erreur de l'application, rendue comme un `abort(409)`. Personnalisez-la avec `resources/views/errors/409.blade.php` (et `400`, `422`), où `$exception->getMessage()` contient le détail traduit. Les clients d'API et JavaScript reçoivent des documents `application/problem+json` ([RFC 9457](https://www.rfc-editor.org/rfc/rfc9457)) :
+Une navigation de navigateur, c'est-à-dire une requête qui demande `text/html` sans attendre de JSON, comme l'envoi d'un formulaire, reçoit la page d'erreur de l'application, rendue comme un `abort(409)`. Laravel ne fournit aucune page pour `400`, `409` et `422` : sans la vôtre, le visiteur voit un simple « 409 Conflict » sans explication, même quand la première soumission a abouti. Ajoutez `resources/views/errors/409.blade.php` (et `400`, `422`, ou un seul `4xx.blade.php`), où `$exception->getMessage()` contient le détail traduit, par exemple « Une requête avec cette clé d'idempotence est encore en cours de traitement. » Les clients d'API et JavaScript reçoivent des documents `application/problem+json` ([RFC 9457](https://www.rfc-editor.org/rfc/rfc9457)) :
 
 ```json
 {
@@ -342,7 +342,7 @@ Un double clic ou une nouvelle soumission envoie la même clé : la commande n'e
 
 * Le jeton CSRF est exclu de l'empreinte, pour qu'une session renouvelée ne transforme pas une nouvelle soumission en `422`.
 * Les données flashées en session, comme `redirect()->with('status', 'Enregistré')`, sont stockées puis flashées à nouveau au rejeu : le formulaire soumis une seconde fois affiche toujours son message (`replay_flash`).
-* Un échec de validation n'est pas stocké : la redirection de Laravel vers le formulaire libère la clé, et l'utilisateur corrige le formulaire puis le renvoie avec la même clé. Une redirection avec des erreurs que vous flashez vous-même, comme `back()->withErrors(...)`, est stockée comme toute autre réponse, car la route a peut-être déjà débité ou enregistré quelque chose ; ses erreurs sont flashées à nouveau au rejeu.
+* Un échec de validation n'est pas stocké : la redirection de Laravel vers le formulaire libère la clé, et l'utilisateur corrige le formulaire puis le renvoie avec la même clé. Une redirection avec des erreurs que vous flashez vous-même, comme `back()->withErrors(...)`, est stockée comme toute autre réponse, car la route a peut-être déjà débité ou enregistré quelque chose ; ses erreurs sont flashées à nouveau au rejeu. Une `ValidationException` libère toujours la clé, même levée à la main : validez avant tout effet de bord.
 * Une seconde soumission qui arrive pendant que la première s'exécute encore reçoit tout de suite la page d'erreur `409`, et le navigateur l'affiche alors que la commande est bien passée. Réglez `browser_wait` (2 secondes suffisent souvent) pour qu'elle attende la première et reçoive la même redirection. Chaque requête en attente occupe un processus PHP jusqu'à cette durée : gardez-la courte avec peu de processus, ou désactivez le bouton d'envoi après le premier clic.
 
 ## Scopes
