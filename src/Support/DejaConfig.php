@@ -218,6 +218,46 @@ final readonly class DejaConfig
     }
 
     /**
+     * Return the largest body stored for replay, before compression.
+     *
+     * @return int|null The limit in bytes, or null for no limit.
+     */
+    public function maxBodyBytes(): ?int
+    {
+        return $this->nullablePositiveInt('max_body_bytes');
+    }
+
+    /**
+     * Return the body size from which stored bodies are compressed with gzip.
+     *
+     * @return int|null The threshold in bytes, or null to never compress.
+     */
+    public function compressOverBytes(): ?int
+    {
+        return $this->nullablePositiveInt('compress_over_bytes');
+    }
+
+    /**
+     * Tell whether cookies set on the response are replayed.
+     *
+     * @return bool True to replay them.
+     */
+    public function replayCookies(): bool
+    {
+        return $this->bool('replay_cookies');
+    }
+
+    /**
+     * Tell whether session flash data is flashed again on replay.
+     *
+     * @return bool True to flash it again.
+     */
+    public function replayFlash(): bool
+    {
+        return $this->bool('replay_flash');
+    }
+
+    /**
      * Return the scope used for guests by the user scope.
      *
      * @return string|null "ip", "global", or null to reject guests.
@@ -361,6 +401,23 @@ final readonly class DejaConfig
 
         if (! is_int($value) || $value < 1) {
             throw InvalidConfiguration::forKey($key, 'a positive integer');
+        }
+
+        return $value;
+    }
+
+    /**
+     * Read an optional positive integer.
+     *
+     * @param string $key The key under "deja".
+     * @return int|null The value, or null when disabled.
+     */
+    private function nullablePositiveInt(string $key): ?int
+    {
+        $value = $this->config->get("deja.{$key}");
+
+        if ($value !== null && (! is_int($value) || $value < 1)) {
+            throw InvalidConfiguration::forKey($key, 'a positive integer or null');
         }
 
         return $value;

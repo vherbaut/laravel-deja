@@ -31,6 +31,7 @@ use Vherbaut\Deja\Exceptions\InvalidRouteOptions;
 use Vherbaut\Deja\Exceptions\UnstorableResponse;
 use Vherbaut\Deja\Fingerprinting\FieldFilter;
 use Vherbaut\Deja\Http\ResponseSerializer;
+use Vherbaut\Deja\Http\SessionFlash;
 use Vherbaut\Deja\Keys\KeyValidator;
 use Vherbaut\Deja\Scopes\ScopeRegistry;
 use Vherbaut\Deja\Support\DejaConfig;
@@ -47,6 +48,7 @@ final readonly class Idempotent
      * @param ScopeRegistry $scopes The scope registry.
      * @param KeyValidator $validator The key validator.
      * @param ResponseSerializer $serializer The response serializer.
+     * @param SessionFlash $flash Captures and restores session flash data.
      * @param DejaManager $deja The manager, used to render errors.
      */
     public function __construct(
@@ -56,6 +58,7 @@ final readonly class Idempotent
         private ScopeRegistry $scopes,
         private KeyValidator $validator,
         private ResponseSerializer $serializer,
+        private SessionFlash $flash,
         private DejaManager $deja,
     ) {}
 
@@ -152,12 +155,12 @@ final readonly class Idempotent
             leaseSeconds: $routeOptions->lease ?? $this->config->lease(),
             ttl: $routeOptions->ttl ?? $this->config->ttl(),
             callback: fn (): Response => $next($request),
-            decide: fn (Response $response): Decision => $this->decide($response, $policy, $routeOptions),
+            decide: fn (Response $response): Decision => $this->decide($request, $response, $policy, $routeOptions),
         );
 
         return match (true) {
             $outcome instanceof Executed && $outcome->value instanceof Response => $outcome->value,
-            $outcome instanceof Replayed => $this->serializer->toResponse($outcome->result),
+            $outcome instanceof Replayed => $this->replay($request, $outcome),
             $outcome instanceof Busy => $this->problem(new Problem(
                 ProblemType::KeyInProgress,
                 headers: ['Retry-After' => (string) $outcome->retryAfter],
@@ -171,27 +174,43 @@ final readonly class Idempotent
     /**
      * Decide whether the response is stored or its key released.
      *
+     * @param Request $request The request that just ran.
      * @param Response $response The response produced by the route.
      * @param ResponsePolicy $policy The response policy of the route.
      * @param RouteOptions $options The route options.
      * @return Decision The decision.
      */
-    private function decide(Response $response, ResponsePolicy $policy, RouteOptions $options): Decision
+    private function decide(Request $request, Response $response, ResponsePolicy $policy, RouteOptions $options): Decision
     {
         if (! $policy->shouldStore($response, $options)) {
             return Decision::release(ReleaseReason::Status);
         }
 
-        $stored = $this->serializer->toStoredResult($response);
+        $flash = $this->config->replayFlash() ? $this->flash->capture($request) : [];
+        $stored = $this->serializer->toStoredResult($response, $flash);
 
         if (! $stored instanceof StoredResult) {
-            return Decision::release(
-                ReleaseReason::NotStorable,
+            return Decision::notStorable(
+                $stored,
                 $this->config->unstorable() === UnstorableStrategy::Reject ? UnstorableResponse::of($response::class) : null,
             );
         }
 
         return Decision::store($stored);
+    }
+
+    /**
+     * Rebuild the stored response and flash its session data again.
+     *
+     * @param Request $request The replayed request.
+     * @param Replayed $outcome The replay outcome.
+     * @return \Illuminate\Http\Response The replayed response.
+     */
+    private function replay(Request $request, Replayed $outcome): \Illuminate\Http\Response
+    {
+        $this->flash->restore($request, $outcome->result->flash);
+
+        return $this->serializer->toResponse($outcome->result);
     }
 
     /**
