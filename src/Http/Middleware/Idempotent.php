@@ -29,6 +29,7 @@ use Vherbaut\Deja\Enums\ReleaseReason;
 use Vherbaut\Deja\Enums\UnstorableStrategy;
 use Vherbaut\Deja\Exceptions\InvalidRouteOptions;
 use Vherbaut\Deja\Exceptions\UnstorableResponse;
+use Vherbaut\Deja\Fingerprinting\FieldFilter;
 use Vherbaut\Deja\Http\ResponseSerializer;
 use Vherbaut\Deja\Keys\KeyValidator;
 use Vherbaut\Deja\Scopes\ScopeRegistry;
@@ -71,6 +72,8 @@ final readonly class Idempotent
      * @param class-string<KeyResolver>|null $keyResolver A KeyResolver class for this route.
      * @param class-string<Fingerprinter>|null $fingerprinter A Fingerprinter class for this route.
      * @param class-string<ResponsePolicy>|null $responsePolicy A ResponsePolicy class for this route.
+     * @param FieldFilter|null $fingerprint new Only([...]) or new Except([...]) to choose the fingerprinted fields.
+     * @param list<string> $withHeaders Request headers added to the fingerprint.
      * @return string The middleware definition.
      *
      * @throws InvalidRouteOptions When an option is invalid.
@@ -86,6 +89,8 @@ final readonly class Idempotent
         ?string $keyResolver = null,
         ?string $fingerprinter = null,
         ?string $responsePolicy = null,
+        ?FieldFilter $fingerprint = null,
+        array $withHeaders = [],
     ): string {
         $encoded = (new RouteOptions(
             required: $required,
@@ -98,6 +103,8 @@ final readonly class Idempotent
             keyResolver: $keyResolver,
             fingerprinter: $fingerprinter,
             responsePolicy: $responsePolicy,
+            fingerprint: $fingerprint,
+            withHeaders: $withHeaders,
         ))->encode();
 
         return $encoded === '' ? self::class : self::class.':'.$encoded;

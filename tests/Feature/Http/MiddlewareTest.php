@@ -14,6 +14,7 @@ use Vherbaut\Deja\Events\KeyInProgress;
 use Vherbaut\Deja\Events\ResponseReplayed;
 use Vherbaut\Deja\Events\ResponseStored;
 use Vherbaut\Deja\Facades\Deja;
+use Vherbaut\Deja\Fingerprinting\Except;
 use Vherbaut\Deja\Http\Middleware\Idempotent;
 
 beforeEach(function (): void {
@@ -184,4 +185,21 @@ it('stores a status that a route explicitly allows', function (): void {
 
     $this->postJson('/conflict', [], ['Idempotency-Key' => 'c1']);
     $this->postJson('/conflict', [], ['Idempotency-Key' => 'c1'])->assertStatus(409)->assertHeader('Idempotency-Replayed', 'true');
+});
+
+it('replays a request whose excluded fields changed', function (): void {
+    Route::post('/payments', function (): JsonResponse {
+        $this->runs++;
+
+        return new JsonResponse(['run' => $this->runs], 201);
+    })->middleware(Idempotent::using(fingerprint: new Except(['client_ts']), withHeaders: ['X-Account']));
+
+    $headers = ['Idempotency-Key' => 'k1', 'X-Account' => 'acme'];
+    $this->postJson('/payments', ['amount' => 10, 'client_ts' => 1], $headers)->assertCreated();
+    $replayed = $this->postJson('/payments', ['amount' => 10, 'client_ts' => 2], $headers);
+    $otherAccount = $this->postJson('/payments', ['amount' => 10, 'client_ts' => 3], ['X-Account' => 'globex'] + $headers);
+
+    expect($this->runs)->toBe(1)
+        ->and($replayed->headers->get('Idempotency-Replayed'))->toBe('true')
+        ->and($otherAccount->status())->toBe(422);
 });
