@@ -7,6 +7,9 @@ namespace Vherbaut\Deja\Data;
 use JsonException;
 use Vherbaut\Deja\Enums\KeyFormat;
 use Vherbaut\Deja\Exceptions\InvalidRouteOptions;
+use Vherbaut\Deja\Fingerprinting\Except;
+use Vherbaut\Deja\Fingerprinting\FieldFilter;
+use Vherbaut\Deja\Fingerprinting\Only;
 
 /** Per-route idempotency options, encodable as a middleware parameter so they survive route:cache. */
 final readonly class RouteOptions
@@ -24,6 +27,8 @@ final readonly class RouteOptions
      * @param string|null $keyResolver A KeyResolver class name.
      * @param string|null $fingerprinter A Fingerprinter class name.
      * @param string|null $responsePolicy A ResponsePolicy class name.
+     * @param FieldFilter|null $fingerprint An Only or Except filter on the fingerprinted fields.
+     * @param list<string> $withHeaders Request headers added to the fingerprint.
      *
      * @throws InvalidRouteOptions When an option is invalid.
      */
@@ -38,6 +43,8 @@ final readonly class RouteOptions
         public ?string $keyResolver = null,
         public ?string $fingerprinter = null,
         public ?string $responsePolicy = null,
+        public ?FieldFilter $fingerprint = null,
+        public array $withHeaders = [],
     ) {
         if ($ttl !== null && $ttl < 1) {
             throw InvalidRouteOptions::because('ttl must be a positive number of seconds.');
@@ -49,6 +56,12 @@ final readonly class RouteOptions
 
         if ($format !== null && KeyFormat::tryFrom($format) === null) {
             throw InvalidRouteOptions::because("unknown key format [{$format}].");
+        }
+
+        foreach ($withHeaders as $header) {
+            if (preg_match("/^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/", $header) !== 1) {
+                throw InvalidRouteOptions::because("invalid header name [{$header}].");
+            }
         }
 
         foreach ([...$store, ...$dontStore] as $rule) {
@@ -82,6 +95,10 @@ final readonly class RouteOptions
 
         if ($values === []) {
             return '';
+        }
+
+        if ($this->fingerprint instanceof FieldFilter) {
+            $values['fingerprint'] = [$this->fingerprint::kind() => $this->fingerprint->fields];
         }
 
         return rtrim(strtr(base64_encode(json_encode($values, JSON_THROW_ON_ERROR)), '+/', '-_'), '=');
@@ -128,6 +145,8 @@ final readonly class RouteOptions
             keyResolver: self::string($values, 'keyResolver'),
             fingerprinter: self::string($values, 'fingerprinter'),
             responsePolicy: self::string($values, 'responsePolicy'),
+            fingerprint: self::filter($values),
+            withHeaders: self::strings($values, 'withHeaders'),
         );
     }
 
@@ -189,6 +208,67 @@ final readonly class RouteOptions
         }
 
         return $value;
+    }
+
+    /**
+     * Read the fingerprint filter, encoded as {"only": [...]} or {"except": [...]}.
+     *
+     * @param array<mixed> $values The decoded options.
+     * @return FieldFilter|null The filter, or null when absent.
+     *
+     * @throws InvalidRouteOptions When the filter is malformed.
+     */
+    private static function filter(array $values): ?FieldFilter
+    {
+        $filter = $values['fingerprint'] ?? null;
+
+        if ($filter === null) {
+            return null;
+        }
+
+        if (! is_array($filter) || count($filter) !== 1) {
+            throw InvalidRouteOptions::because('option [fingerprint] must hold one "only" or "except" list.');
+        }
+
+        $class = match (array_key_first($filter)) {
+            Only::kind() => Only::class,
+            Except::kind() => Except::class,
+            default => throw InvalidRouteOptions::because('option [fingerprint] must hold one "only" or "except" list.'),
+        };
+
+        return new $class(self::strings($filter, array_key_first($filter), 'fingerprint'));
+    }
+
+    /**
+     * Read a list of non empty strings.
+     *
+     * @param array<mixed> $values The decoded options.
+     * @param string $name The option name.
+     * @param string|null $label The option name used in errors, when it differs.
+     * @return list<string> The strings, empty when absent.
+     *
+     * @throws InvalidRouteOptions When the value is not a list of non empty strings.
+     */
+    private static function strings(array $values, string $name, ?string $label = null): array
+    {
+        $list = $values[$name] ?? [];
+        $label ??= $name;
+
+        if (! is_array($list) || ! array_is_list($list)) {
+            throw InvalidRouteOptions::because("option [{$label}] must be a list of names.");
+        }
+
+        $strings = [];
+
+        foreach ($list as $item) {
+            if (! is_string($item) || $item === '') {
+                throw InvalidRouteOptions::because("option [{$label}] must be a list of names.");
+            }
+
+            $strings[] = $item;
+        }
+
+        return $strings;
     }
 
     /**

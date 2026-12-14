@@ -131,4 +131,66 @@ final readonly class KeyRecord
     {
         return $this->expiresAt > $now;
     }
+
+    /**
+     * Export the record as scalars, for stores that cannot hold objects.
+     *
+     * @return array<string, int|string|null> The record fields.
+     */
+    public function toArray(): array
+    {
+        return [
+            'hash' => $this->hash,
+            'scope_type' => $this->scopeType,
+            'scope_id' => $this->scopeId,
+            'client_key' => $this->clientKey,
+            'method' => $this->method,
+            'host' => $this->host,
+            'path' => $this->path,
+            'fingerprint' => $this->fingerprint,
+            'state' => $this->state->value,
+            'status' => $this->status,
+            'locked_until' => $this->lockedUntil,
+            'expires_at' => $this->expiresAt,
+            'created_at' => $this->createdAt,
+        ];
+    }
+
+    /**
+     * Rebuild a record exported by toArray().
+     *
+     * @param array<mixed> $data The exported fields.
+     * @return self|null The record, or null when the data is malformed.
+     */
+    public static function fromArray(array $data): ?self
+    {
+        $state = KeyState::tryFrom(is_string($data['state'] ?? null) ? $data['state'] : '');
+
+        if (
+            ! $state instanceof KeyState
+            || ! is_string($data['hash'] ?? null) || ! is_string($data['scope_type'] ?? null)
+            || ! is_string($data['client_key'] ?? null) || ! is_string($data['method'] ?? null)
+            || ! is_string($data['host'] ?? null) || ! is_string($data['path'] ?? null)
+            || ! is_string($data['fingerprint'] ?? null)
+            || ! is_int($data['expires_at'] ?? null) || ! is_int($data['created_at'] ?? null)
+        ) {
+            return null;
+        }
+
+        return new self(
+            hash: $data['hash'],
+            scopeType: $data['scope_type'],
+            scopeId: is_string($data['scope_id'] ?? null) ? $data['scope_id'] : null,
+            clientKey: $data['client_key'],
+            method: $data['method'],
+            host: $data['host'],
+            path: $data['path'],
+            fingerprint: $data['fingerprint'],
+            state: $state,
+            status: is_int($data['status'] ?? null) ? $data['status'] : null,
+            lockedUntil: is_int($data['locked_until'] ?? null) ? $data['locked_until'] : null,
+            expiresAt: $data['expires_at'],
+            createdAt: $data['created_at'],
+        );
+    }
 }

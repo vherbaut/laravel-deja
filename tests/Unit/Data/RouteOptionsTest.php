@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 use Vherbaut\Deja\Data\RouteOptions;
 use Vherbaut\Deja\Exceptions\InvalidRouteOptions;
+use Vherbaut\Deja\Fingerprinting\Except;
+use Vherbaut\Deja\Fingerprinting\Only;
 
 it('round-trips through a middleware parameter', function (): void {
     $options = new RouteOptions(
@@ -17,6 +19,8 @@ it('round-trips through a middleware parameter', function (): void {
         keyResolver: 'App\\Keys\\Resolver',
         fingerprinter: 'App\\Fingerprints\\Custom',
         responsePolicy: 'App\\Policies\\Custom',
+        fingerprint: new Except(['client_ts', 'meta.trace']),
+        withHeaders: ['X-Account'],
     );
 
     $encoded = $options->encode();
@@ -41,3 +45,25 @@ it('refuses an unknown key format', function (): void {
 it('refuses non positive durations', function (): void {
     new RouteOptions(ttl: 0);
 })->throws(InvalidRouteOptions::class);
+
+it('round-trips an Only filter', function (): void {
+    $options = new RouteOptions(fingerprint: new Only(['amount']));
+
+    expect(RouteOptions::decode($options->encode()))->toEqual($options);
+});
+
+it('refuses a malformed fingerprint filter', function (string $json): void {
+    RouteOptions::decode(rtrim(strtr(base64_encode($json), '+/', '-_'), '='));
+})->with([
+    'unknown kind' => ['{"fingerprint":{"some":["a"]}}'],
+    'two kinds' => ['{"fingerprint":{"only":["a"],"except":["b"]}}'],
+    'non string field' => ['{"fingerprint":{"only":[1]}}'],
+])->throws(InvalidRouteOptions::class, 'fingerprint');
+
+it('refuses empty or invalid field names', function (): void {
+    new Only(['amount', '']);
+})->throws(InvalidArgumentException::class);
+
+it('refuses invalid header names', function (): void {
+    new RouteOptions(withHeaders: ['X Account']);
+})->throws(InvalidRouteOptions::class, 'header');

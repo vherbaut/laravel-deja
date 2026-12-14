@@ -14,6 +14,7 @@ use Vherbaut\Deja\Data\IdempotencyKey;
 use Vherbaut\Deja\Data\Scope;
 use Vherbaut\Deja\Stores\CacheStore;
 use Vherbaut\Deja\Stores\DatabaseStore;
+use Vherbaut\Deja\Stores\RedisStore;
 use Vherbaut\Deja\Tests\Concurrency\Race;
 
 beforeEach(function (): void {
@@ -74,26 +75,6 @@ beforeEach(function (): void {
 });
 
 /**
- * Skip the test when a service is unreachable, or fail when DEJA_REQUIRE_SERVICES asks for every service.
- *
- * @param string $service The service name, for the message.
- * @param Closure(): void $probe Connects to the service, throwing when it is unreachable.
- * @return void
- */
-function requireService(string $service, Closure $probe): void
-{
-    try {
-        $probe();
-    } catch (Throwable $throwable) {
-        if (filter_var(getenv('DEJA_REQUIRE_SERVICES'), FILTER_VALIDATE_BOOLEAN)) {
-            throw $throwable;
-        }
-
-        test()->markTestSkipped("{$service} is not reachable: {$throwable->getMessage()}");
-    }
-}
-
-/**
  * Create a fresh deja_keys table on a connection.
  *
  * @param string $connection The connection name.
@@ -115,9 +96,23 @@ function freshKeysTable(string $connection): void
 
     $default = app('db')->getDefaultConnection();
     app('db')->setDefaultConnection($connection);
-    $migration = require __DIR__.'/../../database/migrations/create_deja_keys_table.php';
-    $migration->down();
-    $migration->up();
+    $migrations = array_map(
+        fn (string $path): object => require $path,
+        glob(__DIR__.'/../../database/migrations/*.php') ?: [],
+    );
+
+    foreach (array_reverse($migrations) as $migration) {
+        try {
+            $migration->down();
+        } catch (Throwable) {
+            // The table or the column did not exist yet.
+        }
+    }
+
+    foreach ($migrations as $migration) {
+        $migration->up();
+    }
+
     app('db')->setDefaultConnection($default);
 }
 
@@ -147,6 +142,7 @@ dataset('drivers', [
     'database on sqlite' => fn (): array => ['database', 'race_sqlite'],
     'database on mysql' => fn (): array => ['database', 'race_mysql'],
     'database on pgsql' => fn (): array => ['database', 'race_pgsql'],
+    'redis' => fn (): array => ['redis', 'race'],
     'cache on redis' => fn (): array => ['cache', 'race_redis'],
     'cache on the database cache store' => fn (): array => ['cache', 'race_database'],
 ]);
@@ -165,6 +161,12 @@ function prepareDriver(array $driver): Closure
         freshKeysTable($name);
 
         return fn (): IdempotencyStore => new DatabaseStore(app(ConnectionResolverInterface::class), $name, 'deja_keys');
+    }
+
+    if ($type === 'redis') {
+        requireService('Redis', fn () => app('redis')->connection($name)->ping());
+
+        return fn (): IdempotencyStore => new RedisStore(app('redis')->connection($name));
     }
 
     if ($name === 'race_redis') {

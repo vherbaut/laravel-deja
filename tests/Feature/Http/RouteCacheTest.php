@@ -44,4 +44,4 @@ it('names the unknown scope and the registered ones', function (): void {
     $this->withoutExceptionHandling();
 
     $this->postJson('/typo', [], ['Idempotency-Key' => 'x']);
-})->throws(UnknownScope::class, 'Unknown laravel-deja scope [teem]. Registered scopes: global, ip, team, user.');
+})->throws(UnknownScope::class, 'Unknown laravel-deja scope [teem]. Registered scopes: global, ip, team, tenant, token, user.');

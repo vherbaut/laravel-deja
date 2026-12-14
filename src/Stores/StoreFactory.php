@@ -9,6 +9,7 @@ use Illuminate\Cache\FileStore;
 use Illuminate\Contracts\Cache\Factory as CacheFactory;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Database\ConnectionResolverInterface;
+use Illuminate\Redis\RedisManager;
 use Psr\Log\LoggerInterface;
 use Vherbaut\Deja\Contracts\IdempotencyStore;
 use Vherbaut\Deja\Exceptions\UnsafeStore;
@@ -24,6 +25,7 @@ final readonly class StoreFactory
      * @param DejaConfig $config The package configuration.
      * @param ConnectionResolverInterface $db The database manager.
      * @param CacheFactory $cache The cache manager.
+     * @param RedisManager $redis The Redis manager.
      * @param LoggerInterface $logger The logger used for warnings.
      */
     public function __construct(
@@ -31,6 +33,7 @@ final readonly class StoreFactory
         private DejaConfig $config,
         private ConnectionResolverInterface $db,
         private CacheFactory $cache,
+        private RedisManager $redis,
         private LoggerInterface $logger,
     ) {}
 
@@ -45,6 +48,7 @@ final readonly class StoreFactory
     {
         return match ($driver = $this->config->store()) {
             'database' => new DatabaseStore($this->db, $this->config->connection(), $this->config->table()),
+            'redis' => new RedisStore($this->redis->connection($this->config->redisConnection())),
             'cache' => $this->cacheStore(),
             default => throw UnsafeStore::unknownDriver($driver),
         };

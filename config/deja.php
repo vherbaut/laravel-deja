@@ -18,7 +18,7 @@ return [
     | pruned. "cache" is a fallback driver that needs a cache store with
     | atomic locks (redis, memcached, dynamodb or database).
     |
-    | Supported: "database", "cache"
+    | Supported: "database", "redis", "cache"
     |
     */
 
@@ -29,6 +29,10 @@ return [
     'connection' => env('DEJA_DB_CONNECTION'),
 
     'table' => 'deja_keys',
+
+    // Redis driver: the connection from config/database.php. Keys are named
+    // deja:<sha256>, plus a deja:index sorted set used to list and prune them.
+    'redis_connection' => env('DEJA_REDIS_CONNECTION', 'default'),
 
     // Cache driver: a dedicated cache store, separate from the application
     // cache so that cache:clear does not wipe idempotency guarantees.
@@ -96,9 +100,18 @@ return [
     | answer 401. The fallback is recorded as the scope type, so it is
     | always visible in stored keys.
     |
-    | Built in: "user", "ip", "global". Register your own scopes with
-    | Deja::scope('team', fn (Request $request) => ...) or use the class
-    | name of a ScopeResolver.
+    | "token" uses the API token of the request (Sanctum currentAccessToken()
+    | or Passport token()), so two tokens of one user never share keys.
+    | Requests without an identifiable token, like Sanctum SPA requests, use
+    | "fallback": "user", "ip", "global", or null to answer 401.
+    |
+    | "tenant" asks the TenantResolver class named by "tenant" for the tenant
+    | identifier. Deja::scope('tenant', fn (Request $request) => ...) takes
+    | precedence over it.
+    |
+    | Built in: "user", "token", "tenant", "ip", "global". Register your own
+    | scopes with Deja::scope('team', fn (Request $request) => ...) or use
+    | the class name of a ScopeResolver.
     |
     */
 
@@ -109,6 +122,11 @@ return [
             'guard' => null,
             'guest_fallback' => 'ip',
         ],
+        'token' => [
+            'guard' => null,
+            'fallback' => 'user',
+        ],
+        'tenant' => null,
     ],
 
     /*
@@ -148,17 +166,38 @@ return [
     | Responses
     |--------------------------------------------------------------------------
     |
-    | Streamed and file responses cannot be replayed. "unstorable" decides
-    | what happens to them: "release" frees the key and dispatches a
-    | NotStorable event, "reject" also throws so you notice during
-    | development.
+    | Streamed and file responses, and bodies larger than "max_body_bytes"
+    | (counted before compression, null for no limit), cannot be replayed.
+    | "unstorable" decides what happens to them: "release" frees the key and
+    | dispatches a NotStorable event, "reject" also throws so you notice
+    | during development.
     |
-    | Date and Set-Cookie headers are never replayed; add more headers to
-    | "strip_headers". "replay_header" marks replayed responses.
+    | Bodies larger than "compress_over_bytes" are stored with gzip when the
+    | zlib extension is loaded (null never compresses).
+    |
+    | Date and Set-Cookie headers are never replayed as headers; add more
+    | headers to "strip_headers". "replay_header" marks replayed responses.
+    |
+    | "replay_cookies" replays the cookies set on the response itself, such
+    | as withCookie(); they are stored unencrypted, so leave it off when they
+    | carry secrets. Cookies queued with Cookie::queue() and the session
+    | cookie are added outside this middleware and are never stored.
+    |
+    | "replay_flash" stores the session data flashed during the request, such
+    | as redirect()->with('status', ...), and flashes it again on replay, so
+    | a resubmitted form still shows its message. Only JSON values are kept.
     |
     */
 
     'unstorable' => 'release',
+
+    'max_body_bytes' => 1048576,
+
+    'compress_over_bytes' => 1024,
+
+    'replay_cookies' => false,
+
+    'replay_flash' => true,
 
     'strip_headers' => [],
 

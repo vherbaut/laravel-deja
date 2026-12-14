@@ -6,6 +6,8 @@ use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Vherbaut\Deja\Contracts\Fingerprinter;
 use Vherbaut\Deja\Data\RouteOptions;
+use Vherbaut\Deja\Fingerprinting\Except;
+use Vherbaut\Deja\Fingerprinting\Only;
 
 /**
  * Fingerprint a request with the bound fingerprinter.
@@ -81,4 +83,60 @@ it('hashes the content of uploaded files', function (): void {
 it('hashes raw bodies that are neither JSON nor forms', function (): void {
     expect(fingerprintOf(jsonRequest('/xml', '<a>1</a>', 'application/xml')))
         ->not->toBe(fingerprintOf(jsonRequest('/xml', '<a>2</a>', 'application/xml')));
+});
+
+/**
+ * Fingerprint a request with route options.
+ *
+ * @param Request $request The request.
+ * @param RouteOptions $options The route options.
+ * @return string The fingerprint.
+ */
+function fingerprintWith(Request $request, RouteOptions $options): string
+{
+    return app(Fingerprinter::class)->fingerprint($request, $options);
+}
+
+it('leaves fields listed by Except out, nested ones included', function (): void {
+    $options = new RouteOptions(fingerprint: new Except(['client_ts', 'meta.trace']));
+
+    expect(fingerprintWith(jsonRequest('/orders?client_ts=1', '{"amount":10,"client_ts":1,"meta":{"trace":"a","source":"web"}}'), $options))
+        ->toBe(fingerprintWith(jsonRequest('/orders?client_ts=2', '{"amount":10,"client_ts":2,"meta":{"trace":"b","source":"web"}}'), $options))
+        ->not->toBe(fingerprintWith(jsonRequest('/orders', '{"amount":10,"meta":{"source":"app"}}'), $options))
+        ->not->toBe(fingerprintWith(jsonRequest('/orders', '{"amount":11,"meta":{"source":"web"}}'), $options));
+});
+
+it('keeps only the fields listed by Only', function (): void {
+    $options = new RouteOptions(fingerprint: new Only(['amount', 'customer.id']));
+
+    expect(fingerprintWith(jsonRequest('/orders?page=1', '{"amount":10,"note":"a","customer":{"id":1,"name":"Ann"}}'), $options))
+        ->toBe(fingerprintWith(jsonRequest('/orders?page=2', '{"amount":10,"note":"b","customer":{"id":1,"name":"Bob"}}'), $options))
+        ->not->toBe(fingerprintWith(jsonRequest('/orders', '{"amount":10,"customer":{"id":2}}'), $options));
+});
+
+it('applies field filters to form fields and files', function (): void {
+    $options = new RouteOptions(fingerprint: new Except(['avatar', 'nonce']));
+    $form = fn (string $nonce, string $content): Request => Request::create('/profile', 'POST', ['name' => 'Ann', 'nonce' => $nonce], files: [
+        'avatar' => UploadedFile::fake()->createWithContent('a.png', $content),
+    ], server: ['CONTENT_TYPE' => 'multipart/form-data']);
+
+    expect(fingerprintWith($form('1', 'first'), $options))->toBe(fingerprintWith($form('2', 'second'), $options));
+});
+
+it('includes the headers listed by withHeaders', function (): void {
+    $options = new RouteOptions(withHeaders: ['X-Account']);
+    $request = function (string $account): Request {
+        $request = jsonRequest('/orders', '{"a":1}');
+        $request->headers->set('X-Account', $account);
+
+        return $request;
+    };
+
+    expect(fingerprintWith($request('1'), $options))->not->toBe(fingerprintWith($request('2'), $options))
+        ->and(fingerprintOf($request('1')))->toBe(fingerprintOf($request('2')));
+});
+
+it('keeps the fingerprint of requests without headers or filters unchanged', function (): void {
+    expect(fingerprintWith(jsonRequest('/orders', '{"a":1}'), new RouteOptions(fingerprint: new Except([]))))
+        ->toBe(fingerprintOf(jsonRequest('/orders', '{"a":1}')));
 });

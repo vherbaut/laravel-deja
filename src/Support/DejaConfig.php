@@ -52,6 +52,16 @@ final readonly class DejaConfig
     }
 
     /**
+     * Return the Redis connection of the redis driver.
+     *
+     * @return string The connection name.
+     */
+    public function redisConnection(): string
+    {
+        return $this->string('redis_connection');
+    }
+
+    /**
      * Return the cache store of the cache driver.
      *
      * @return string|null The cache store name, or null for the default store.
@@ -166,6 +176,85 @@ final readonly class DejaConfig
     public function userGuard(): ?string
     {
         return $this->nullableString('scopes.user.guard');
+    }
+
+    /**
+     * Return the guard used by the token scope.
+     *
+     * @return string|null The guard, or null for the default guard.
+     */
+    public function tokenGuard(): ?string
+    {
+        return $this->nullableString('scopes.token.guard');
+    }
+
+    /**
+     * Return the scope used by the token scope for requests without an identifiable token.
+     *
+     * @return string|null "user", "ip", "global", or null to reject them.
+     */
+    public function tokenFallback(): ?string
+    {
+        $fallback = $this->nullableString('scopes.token.fallback');
+
+        if (! in_array($fallback, [null, 'user', 'ip', 'global'], true)) {
+            throw InvalidConfiguration::forKey('scopes.token.fallback', 'one of "user", "ip", "global" or null');
+        }
+
+        return $fallback;
+    }
+
+    /**
+     * Return the TenantResolver class of the tenant scope.
+     *
+     * @return string The class name.
+     *
+     * @throws InvalidConfiguration When no tenant resolver is configured.
+     */
+    public function tenantResolver(): string
+    {
+        return $this->nullableString('scopes.tenant')
+            ?? throw InvalidConfiguration::forKey('scopes.tenant', "the class name of a TenantResolver, or register the scope with Deja::scope('tenant', fn (Request \$request) => ...)");
+    }
+
+    /**
+     * Return the largest body stored for replay, before compression.
+     *
+     * @return int|null The limit in bytes, or null for no limit.
+     */
+    public function maxBodyBytes(): ?int
+    {
+        return $this->nullablePositiveInt('max_body_bytes');
+    }
+
+    /**
+     * Return the body size from which stored bodies are compressed with gzip.
+     *
+     * @return int|null The threshold in bytes, or null to never compress.
+     */
+    public function compressOverBytes(): ?int
+    {
+        return $this->nullablePositiveInt('compress_over_bytes');
+    }
+
+    /**
+     * Tell whether cookies set on the response are replayed.
+     *
+     * @return bool True to replay them.
+     */
+    public function replayCookies(): bool
+    {
+        return $this->bool('replay_cookies');
+    }
+
+    /**
+     * Tell whether session flash data is flashed again on replay.
+     *
+     * @return bool True to flash it again.
+     */
+    public function replayFlash(): bool
+    {
+        return $this->bool('replay_flash');
     }
 
     /**
@@ -312,6 +401,23 @@ final readonly class DejaConfig
 
         if (! is_int($value) || $value < 1) {
             throw InvalidConfiguration::forKey($key, 'a positive integer');
+        }
+
+        return $value;
+    }
+
+    /**
+     * Read an optional positive integer.
+     *
+     * @param string $key The key under "deja".
+     * @return int|null The value, or null when disabled.
+     */
+    private function nullablePositiveInt(string $key): ?int
+    {
+        $value = $this->config->get("deja.{$key}");
+
+        if ($value !== null && (! is_int($value) || $value < 1)) {
+            throw InvalidConfiguration::forKey($key, 'a positive integer or null');
         }
 
         return $value;

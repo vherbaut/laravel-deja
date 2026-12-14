@@ -14,6 +14,7 @@ use Vherbaut\Deja\Events\KeyInProgress;
 use Vherbaut\Deja\Events\ResponseReplayed;
 use Vherbaut\Deja\Events\ResponseStored;
 use Vherbaut\Deja\Facades\Deja;
+use Vherbaut\Deja\Fingerprinting\Except;
 use Vherbaut\Deja\Http\Middleware\Idempotent;
 
 beforeEach(function (): void {
@@ -184,4 +185,42 @@ it('stores a status that a route explicitly allows', function (): void {
 
     $this->postJson('/conflict', [], ['Idempotency-Key' => 'c1']);
     $this->postJson('/conflict', [], ['Idempotency-Key' => 'c1'])->assertStatus(409)->assertHeader('Idempotency-Replayed', 'true');
+});
+
+it('replays a request whose excluded fields changed', function (): void {
+    Route::post('/payments', function (): JsonResponse {
+        $this->runs++;
+
+        return new JsonResponse(['run' => $this->runs], 201);
+    })->middleware(Idempotent::using(fingerprint: new Except(['client_ts']), withHeaders: ['X-Account']));
+
+    $headers = ['Idempotency-Key' => 'k1', 'X-Account' => 'acme'];
+    $this->postJson('/payments', ['amount' => 10, 'client_ts' => 1], $headers)->assertCreated();
+    $replayed = $this->postJson('/payments', ['amount' => 10, 'client_ts' => 2], $headers);
+    $otherAccount = $this->postJson('/payments', ['amount' => 10, 'client_ts' => 3], ['X-Account' => 'globex'] + $headers);
+
+    expect($this->runs)->toBe(1)
+        ->and($replayed->headers->get('Idempotency-Replayed'))->toBe('true')
+        ->and($otherAccount->status())->toBe(422);
+});
+
+it('translates its errors', function (): void {
+    app()->setLocale('fr');
+    Route::post('/uuid', fn (): Response => new Response('ok', 201))->middleware(Idempotent::using(format: 'uuid'));
+
+    $this->postJson('/orders')->assertJson([
+        'title' => "Clé d'idempotence requise",
+        'detail' => "Cette requête doit porter une clé d'idempotence dans l'en-tête Idempotency-Key.",
+    ]);
+    $this->postJson('/uuid', [], ['Idempotency-Key' => 'nope'])->assertJson([
+        'detail' => "La clé d'idempotence doit comporter de 1 à 255 caractères ASCII imprimables et être un UUID.",
+    ]);
+});
+
+it('explains the uuid rule in English', function (): void {
+    Route::post('/uuid', fn (): Response => new Response('ok', 201))->middleware(Idempotent::using(format: 'uuid'));
+
+    $this->postJson('/uuid', [], ['Idempotency-Key' => 'nope'])->assertJson([
+        'detail' => 'The idempotency key must be 1 to 255 printable ASCII characters and a UUID.',
+    ]);
 });
