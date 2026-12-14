@@ -18,7 +18,7 @@ return [
     | pruned. "cache" is a fallback driver that needs a cache store with
     | atomic locks (redis, memcached, dynamodb or database).
     |
-    | Supported: "database", "cache"
+    | Supported: "database", "redis", "cache"
     |
     */
 
@@ -29,6 +29,10 @@ return [
     'connection' => env('DEJA_DB_CONNECTION'),
 
     'table' => 'deja_keys',
+
+    // Redis driver: the connection from config/database.php. Keys are named
+    // deja:<sha256>, plus a deja:index sorted set used to list and prune them.
+    'redis_connection' => env('DEJA_REDIS_CONNECTION', 'default'),
 
     // Cache driver: a dedicated cache store, separate from the application
     // cache so that cache:clear does not wipe idempotency guarantees.

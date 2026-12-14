@@ -52,6 +52,16 @@ final readonly class DejaConfig
     }
 
     /**
+     * Return the Redis connection of the redis driver.
+     *
+     * @return string The connection name.
+     */
+    public function redisConnection(): string
+    {
+        return $this->string('redis_connection');
+    }
+
+    /**
      * Return the cache store of the cache driver.
      *
      * @return string|null The cache store name, or null for the default store.

@@ -23,11 +23,15 @@ dataset('stores', [
     'database' => fn (): IdempotencyStore => new DatabaseStore(app(ConnectionResolverInterface::class), null, 'deja_keys'),
     'cache' => fn (): IdempotencyStore => new CacheStore(app(CacheFactory::class)->store('array')),
     'memory' => fn (): IdempotencyStore => new InMemoryStore,
+    'redis' => fn (): IdempotencyStore => redisTestStore('phpredis'),
+    'redis with predis' => fn (): IdempotencyStore => redisTestStore('predis'),
 ]);
 
 dataset('listable stores', [
     'database' => fn (): IdempotencyStore => new DatabaseStore(app(ConnectionResolverInterface::class), null, 'deja_keys'),
     'memory' => fn (): IdempotencyStore => new InMemoryStore,
+    'redis' => fn (): IdempotencyStore => redisTestStore('phpredis'),
+    'redis with predis' => fn (): IdempotencyStore => redisTestStore('predis'),
 ]);
 
 /**
