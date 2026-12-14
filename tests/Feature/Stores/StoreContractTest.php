@@ -10,16 +10,24 @@ use Vherbaut\Deja\Claims\InProgress;
 use Vherbaut\Deja\Contracts\IdempotencyStore;
 use Vherbaut\Deja\Data\IdempotencyKey;
 use Vherbaut\Deja\Data\KeyFilter;
+use Vherbaut\Deja\Data\KeyRecord;
 use Vherbaut\Deja\Data\Scope;
 use Vherbaut\Deja\Data\StoredResult;
 use Vherbaut\Deja\Enums\KeyState;
 use Vherbaut\Deja\Exceptions\UnsupportedOperation;
 use Vherbaut\Deja\Stores\CacheStore;
 use Vherbaut\Deja\Stores\DatabaseStore;
+use Vherbaut\Deja\Stores\InMemoryStore;
 
 dataset('stores', [
     'database' => fn (): IdempotencyStore => new DatabaseStore(app(ConnectionResolverInterface::class), null, 'deja_keys'),
     'cache' => fn (): IdempotencyStore => new CacheStore(app(CacheFactory::class)->store('array')),
+    'memory' => fn (): IdempotencyStore => new InMemoryStore,
+]);
+
+dataset('listable stores', [
+    'database' => fn (): IdempotencyStore => new DatabaseStore(app(ConnectionResolverInterface::class), null, 'deja_keys'),
+    'memory' => fn (): IdempotencyStore => new InMemoryStore,
 ]);
 
 /**
@@ -146,9 +154,7 @@ it('keeps distinct keys apart', function (IdempotencyStore $store): void {
     expect($store->claim(storeKey(path: '/orders/2'), 'fp-1', 30))->toBeInstanceOf(Claimed::class);
 })->with('stores');
 
-it('lists and prunes keys in the database store', function (): void {
-    $store = new DatabaseStore(app(ConnectionResolverInterface::class), null, 'deja_keys');
-
+it('lists live keys only', function (IdempotencyStore $store): void {
     $done = $store->claim(storeKey('done'), 'fp', 30);
     assert($done instanceof Claimed);
     $store->complete(storeKey('done'), $done->owner, storedResult(), 60);
@@ -156,19 +162,26 @@ it('lists and prunes keys in the database store', function (): void {
     $this->travel(20)->seconds();
     $store->claim(storeKey('live'), 'fp', 30);
 
-    $records = iterator_to_array($store->list(new KeyFilter(scopeType: 'user')), false);
-    expect($records)->toHaveCount(3)
-        ->and(iterator_to_array($store->list(new KeyFilter(state: KeyState::Completed)), false))->toHaveCount(1);
+    $clients = fn (?KeyFilter $filter = null): array => array_map(
+        fn (KeyRecord $record): string => $record->clientKey,
+        iterator_to_array($store->list($filter), false),
+    );
 
-    $this->travel(60)->seconds();
-    $store->claim(storeKey('fresh'), 'fp', 300);
+    expect($clients())->toEqualCanonicalizing(['done', 'live'])
+        ->and($clients(new KeyFilter(state: KeyState::Completed)))->toBe(['done'])
+        ->and($clients(new KeyFilter(scopeType: 'ip')))->toBe([]);
+})->with('listable stores');
 
-    expect($store->prune())->toBe(3)
+it('prunes expired keys', function (IdempotencyStore $store): void {
+    $store->claim(storeKey('stale'), 'fp', 10);
+    $this->travel(20)->seconds();
+    $store->claim(storeKey('live'), 'fp', 30);
+
+    expect($store->prune())->toBe(1)
         ->and(iterator_to_array($store->list(), false))->toHaveCount(1);
-});
+})->with('listable stores');
 
-it('forgets keys matching a filter in the database store', function (): void {
-    $store = new DatabaseStore(app(ConnectionResolverInterface::class), null, 'deja_keys');
+it('forgets keys matching a filter', function (IdempotencyStore $store): void {
     $other = new IdempotencyKey(new Scope('user', '2'), 'POST', 'api.test', '/orders', 'other');
 
     $done = $store->claim(storeKey('done'), 'fp', 30);
@@ -182,7 +195,7 @@ it('forgets keys matching a filter in the database store', function (): void {
         ->and($store->claim($other, 'fp', 30))->toBeInstanceOf(InProgress::class)
         ->and($store->forgetWhere(new KeyFilter))->toBe(1)
         ->and(iterator_to_array($store->list(), false))->toBe([]);
-});
+})->with('listable stores');
 
 it('refuses to forget keys by filter from a cache', function (): void {
     $store = new CacheStore(app(CacheFactory::class)->store('array'));
