@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Vherbaut\Deja;
 
 use Illuminate\Contracts\Container\Container;
+use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Routing\Router;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\View\Compilers\BladeCompiler;
@@ -22,6 +23,7 @@ use Vherbaut\Deja\Scopes\ScopeRegistry;
 use Vherbaut\Deja\Stores\DriverRegistry;
 use Vherbaut\Deja\Stores\StoreFactory;
 use Vherbaut\Deja\Support\DejaConfig;
+use Vherbaut\Deja\Support\Uuid7;
 
 /** Registers laravel-deja bindings, configuration, migrations, translations, commands, middleware alias and Blade directive. */
 final class DejaServiceProvider extends ServiceProvider
@@ -67,6 +69,14 @@ final class DejaServiceProvider extends ServiceProvider
         }
 
         $this->app->make(Router::class)->aliasMiddleware('deja', Idempotent::class);
+
+        $app = $this->app;
+
+        PendingRequest::macro('idempotent', function (?string $key = null, ?string $header = null) use ($app): PendingRequest {
+            $header ??= $app->make(DejaConfig::class)->header();
+
+            return $this->withHeaders([$header => $key ?? Uuid7::generate()]);
+        });
 
         $this->callAfterResolving(BladeCompiler::class, static function (BladeCompiler $blade): void {
             $blade->directive('deja', static fn (): string => '<?php echo \\'.Facades\Deja::class.'::field(); ?>');
