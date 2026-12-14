@@ -62,6 +62,14 @@ interface IdempotencyStore
     public function forget(IdempotencyKey $key): bool;
 
     /**
+     * Remove every key matching the filter, whatever its state.
+     *
+     * @param KeyFilter $filter The criteria; an empty filter matches every key.
+     * @return int The number of removed keys.
+     */
+    public function forgetWhere(KeyFilter $filter): int;
+
+    /**
      * List stored keys, without their bodies.
      *
      * @param KeyFilter|null $filter The criteria, or null for every key.

@@ -125,6 +125,17 @@ final class InterleavingStore implements IdempotencyStore
     /**
      * Delegate to the real store.
      *
+     * @param KeyFilter $filter The criteria.
+     * @return int The real store answer.
+     */
+    public function forgetWhere(KeyFilter $filter): int
+    {
+        return $this->inner->forgetWhere($filter);
+    }
+
+    /**
+     * Delegate to the real store.
+     *
      * @param KeyFilter|null $filter The filter.
      * @return iterable<KeyRecord> The real store answer.
      */

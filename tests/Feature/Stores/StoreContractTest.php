@@ -167,6 +167,29 @@ it('lists and prunes keys in the database store', function (): void {
         ->and(iterator_to_array($store->list(), false))->toHaveCount(1);
 });
 
+it('forgets keys matching a filter in the database store', function (): void {
+    $store = new DatabaseStore(app(ConnectionResolverInterface::class), null, 'deja_keys');
+    $other = new IdempotencyKey(new Scope('user', '2'), 'POST', 'api.test', '/orders', 'other');
+
+    $done = $store->claim(storeKey('done'), 'fp', 30);
+    assert($done instanceof Claimed);
+    $store->complete(storeKey('done'), $done->owner, storedResult(), 60);
+    $store->claim(storeKey('busy'), 'fp', 30);
+    $store->claim($other, 'fp', 30);
+
+    expect($store->forgetWhere(new KeyFilter(scopeType: 'user', scopeId: '1', state: KeyState::Completed)))->toBe(1)
+        ->and($store->forgetWhere(new KeyFilter(scopeType: 'user', scopeId: '1')))->toBe(1)
+        ->and($store->claim($other, 'fp', 30))->toBeInstanceOf(InProgress::class)
+        ->and($store->forgetWhere(new KeyFilter))->toBe(1)
+        ->and(iterator_to_array($store->list(), false))->toBe([]);
+});
+
+it('refuses to forget keys by filter from a cache', function (): void {
+    $store = new CacheStore(app(CacheFactory::class)->store('array'));
+
+    $store->forgetWhere(new KeyFilter(scopeType: 'user'));
+})->throws(UnsupportedOperation::class);
+
 it('survives a cache that refuses to unserialize objects', function (): void {
     config()->set('cache.serializable_classes', false);
     app('cache')->forgetDriver('array');

@@ -156,6 +156,17 @@ final readonly class DatabaseStore implements IdempotencyStore
     }
 
     /**
+     * Delete every row matching the filter.
+     *
+     * @param KeyFilter $filter The criteria.
+     * @return int The number of deleted rows.
+     */
+    public function forgetWhere(KeyFilter $filter): int
+    {
+        return $this->filtered($filter)->delete();
+    }
+
+    /**
      * Stream the matching records, oldest first.
      *
      * @param KeyFilter|null $filter The criteria, or null for every key.
@@ -163,15 +174,7 @@ final readonly class DatabaseStore implements IdempotencyStore
      */
     public function list(?KeyFilter $filter = null): iterable
     {
-        $query = $this->query()->select($this->metadataColumns())->orderBy('id');
-
-        if ($filter instanceof KeyFilter) {
-            $query
-                ->when($filter->scopeType !== null, fn (Builder $q): Builder => $q->where('scope_type', $filter->scopeType))
-                ->when($filter->scopeId !== null, fn (Builder $q): Builder => $q->where('scope_id', $filter->scopeId))
-                ->when($filter->clientKey !== null, fn (Builder $q): Builder => $q->where('client_key', $filter->clientKey))
-                ->when($filter->state instanceof KeyState, fn (Builder $q): Builder => $q->where('state', $filter->state?->value));
-        }
+        $query = $this->filtered($filter ?? new KeyFilter)->select($this->metadataColumns())->orderBy('id');
 
         foreach ($query->lazyById(500) as $row) {
             yield $this->hydrate($row);
@@ -196,6 +199,21 @@ final readonly class DatabaseStore implements IdempotencyStore
     private function query(): Builder
     {
         return $this->db->connection($this->connection)->table($this->table);
+    }
+
+    /**
+     * Start a query restricted by a filter.
+     *
+     * @param KeyFilter $filter The criteria.
+     * @return Builder The filtered query.
+     */
+    private function filtered(KeyFilter $filter): Builder
+    {
+        return $this->query()
+            ->when($filter->scopeType !== null, fn (Builder $q): Builder => $q->where('scope_type', $filter->scopeType))
+            ->when($filter->scopeId !== null, fn (Builder $q): Builder => $q->where('scope_id', $filter->scopeId))
+            ->when($filter->clientKey !== null, fn (Builder $q): Builder => $q->where('client_key', $filter->clientKey))
+            ->when($filter->state instanceof KeyState, fn (Builder $q): Builder => $q->where('state', $filter->state?->value));
     }
 
     /**
