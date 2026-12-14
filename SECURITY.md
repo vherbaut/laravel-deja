@@ -9,7 +9,7 @@
 
 ## Reporting a vulnerability
 
-Please do not open a public issue. Email vincenth.lzh@gmail.com with a description of the issue, the affected versions and, if you can, a way to reproduce it.
+Please do not open a public issue. Report it privately through [GitHub security advisories](https://github.com/vherbaut/laravel-deja/security/advisories/new), with a description of the issue, the affected versions and, if you can, a way to reproduce it.
 
 Once the issue is confirmed, a fix is released as soon as possible and credited to you in the CHANGELOG, unless you prefer to stay anonymous.
 
