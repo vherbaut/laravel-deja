@@ -62,7 +62,7 @@ laravel-deja keeps that promise for a whole Laravel application, with one core s
 * **Keys never leak across routes or clients.** The stored key is a SHA256 of the scope, the HTTP method, the host, the real path and the client key. `PATCH /orders/1` and `PATCH /orders/2` with the same client key are two different keys.
 * **A changed payload is refused.** Every claim records a fingerprint of the request. The same key with another payload answers `422`, never a replay of an unrelated response.
 * **A request still running answers `409`** with a `Retry-After` header, instead of running twice.
-* **Failures can be retried.** Server errors, exceptions and responses that cannot be stored release the key, so the client retries with the same key. A `422` validation error is not stored either: the client fixes the payload and sends it again with the same key.
+* **Failures can be retried.** Server errors, exceptions and responses that cannot be stored release the key, so the client retries with the same key. A validation error is not stored either, as a `422` for API clients or as the redirect of a web form: the client fixes the payload and sends it again with the same key.
 * **A crashed request does not lock its key forever.** A claim is a lease. Once it expires, another request takes the key over, and the first owner can no longer write its result.
 * **Durable stores.** Keys live in a dedicated table by default, so `cache:clear` never wipes your guarantees. Redis and cache drivers are available, and you can add your own.
 * **Built for production and tests.** Events for monitoring, `deja:list`, `deja:forget` and `deja:prune` commands, `application/problem+json` errors in English and French, and `Deja::fake()` with assertions.
@@ -88,17 +88,17 @@ The app generates a UUID when the user taps "Pay" and sends it with every attemp
 
 ```php
 Route::post('/api/payments', StorePaymentController::class)
-    ->middleware(Idempotent::using(scope: 'token', format: 'uuid', ttl: 86400));
+    ->middleware(['auth:sanctum', Idempotent::using(scope: 'token', format: 'uuid', ttl: 86400)]);
 ```
 
 What happens:
 
 1. The first request charges the card and answers `201`. The response is stored for a day.
 2. The connection dropped, so the app retries with the same key. It gets the stored `201` with `Idempotency-Replayed: true`. The card is charged once.
-3. If the retry arrives while the first request is still charging, it gets `409` with `Retry-After: 30`, and the app waits before trying again.
+3. If the retry arrives while the first request is still charging, it gets `409` with a `Retry-After` header, and the app waits before trying again.
 4. If a bug in the app reuses the key for another amount, the request gets `422` instead of somebody else's receipt.
 
-The `token` scope keeps keys of two API tokens apart, so two devices of one user never share responses.
+The `token` scope keeps keys of two API tokens apart, so two devices of one user never share responses. It reads the token through the guard that authenticated the request, so keep `auth:sanctum` (or `auth:api` for Passport) on the route, or set `scopes.token.guard`.
 
 ### A checkout form submitted twice
 
@@ -123,7 +123,7 @@ public function store(CheckoutRequest $request): RedirectResponse
 }
 ```
 
-`@deja` puts a fresh key in a hidden field each time the form is rendered. A double click sends the same key twice: the order is placed once, and the second submission gets the same redirect, with the "Order placed" message flashed again.
+`@deja` puts a fresh key in a hidden field each time the form is rendered. A double click sends the same key twice: the order is placed once, and the second submission gets the same redirect, with the "Order placed" message flashed again. When the second click arrives while the first one still runs, the browser waits for it (up to `browser_wait` seconds) instead of getting a `409`.
 
 ### Webhooks delivered more than once
 
@@ -254,7 +254,7 @@ Only `POST`, `PUT`, `PATCH` and `DELETE` are protected by default (`methods` in 
 | --- | --- |
 | First request with a key | Runs, the response is stored |
 | Same key, same payload, finished | The stored response, with `Idempotency-Replayed: true` |
-| Same key, still running | `409` with `Retry-After` |
+| Same key, still running | `409` with `Retry-After`, the time left on the lease. A browser first waits up to `browser_wait` seconds for the first request, then gets its response |
 | Same key, another payload | `422` |
 | No key on a required route | `400` |
 | Key too long, not printable, or not a UUID when required | `400` |
@@ -289,7 +289,7 @@ Idempotent::using(keyInput: 'meta.request_id')
 
 ## The #[Idempotent] attribute
 
-On Laravel 13, protect a controller with the `Vherbaut\Deja\Attributes\Idempotent` attribute instead of a route middleware. It takes exactly the options of `Idempotent::using()`.
+On Laravel 13, protect a controller with the `Vherbaut\Deja\Attributes\Idempotent` attribute instead of a route middleware. It takes the options of `Idempotent::using()`, plus `only` and `except` to pick the actions of a controller.
 
 On one action:
 
@@ -315,7 +315,7 @@ final class PaymentController
 On the whole controller, every action is protected (reads such as `GET` still pass through):
 
 ```php
-#[Idempotent(scope: 'tenant')]
+#[Idempotent(scope: 'tenant', except: ['preview'])]
 final class RefundController
 {
     public function store(StoreRefundRequest $request): JsonResponse { /* ... */ }
@@ -342,7 +342,8 @@ A double click or a resubmission sends the same key, so the order is created onc
 
 * The CSRF token is left out of the fingerprint, so a refreshed session does not turn a resubmission into a `422`.
 * Flashed session data such as `redirect()->with('status', 'Saved')` is stored and flashed again on replay, so the resubmitted form still shows its message (`replay_flash`).
-* A `422` validation error is not stored: the user fixes the form and submits it again with the same key.
+* A validation error is not stored: the redirect back to the form, with its errors, releases the key, so the user fixes the form and submits it again with the same key.
+* A double click whose second submission arrives while the first one still runs waits for the first one (up to `browser_wait` seconds, 5 by default) and gets the same redirect.
 
 ## Scopes
 
@@ -351,7 +352,7 @@ A scope separates keys between clients: two users sending the same key never sha
 | Scope | Keys belong to |
 | --- | --- |
 | `user` (default) | The authenticated user. Guests fall back to `ip`, `global`, or `401` (`scopes.user.guest_fallback`). |
-| `token` | The API token (Sanctum `currentAccessToken()` or Passport `token()`). Requests without one fall back to `user`, `ip`, `global`, or `401` (`scopes.token.fallback`). |
+| `token` | The API token (Sanctum `currentAccessToken()` or Passport `token()`), read through the guard that authenticated the request (`scopes.token.guard`). Keep `auth:sanctum` or `auth:api` on the route: a bearer token reaching a session guard throws `InvalidConfiguration` instead of falling back. Requests without a token fall back to `user`, `ip`, `global`, or `401` (`scopes.token.fallback`). |
 | `tenant` | The tenant returned by the `TenantResolver` class configured in `scopes.tenant`, or by `Deja::scope('tenant', ...)`. |
 | `ip` | The client IP address. |
 | `global` | Everybody. Use it only with keys nobody can guess, see [Security notes](#security-notes). |
@@ -369,7 +370,7 @@ The closure returns a string, an int or a `Scope`. Then use the name on a route:
 
 ## Fingerprints
 
-The fingerprint covers the method, the host, the path, the query string, the media type, the body and the uploaded files (hashed by content). JSON keys are sorted, so key order never matters.
+The fingerprint covers the method, the host, the path, the query string, the media type, the body and the uploaded files (their field, name, type, size and a hash of their content). JSON keys are sorted, so key order never matters.
 
 Choose the fields per route when a client adds volatile values, like a timestamp or a trace id:
 
@@ -396,9 +397,9 @@ Fields use dot notation. `withHeaders` adds request headers to the fingerprint. 
 
 | Driver | Use it when |
 | --- | --- |
-| `database` (default) | You want keys that survive `cache:clear`, can be listed and pruned. A dedicated `connection` keeps claims out of your transactions. |
+| `database` (default) | You want keys that survive `cache:clear`, can be listed and pruned. A dedicated `connection` keeps claims out of your transactions: a claim made on it survives a rollback of the app's own transaction. |
 | `redis` | You want the fastest claims. Every transition is one atomic Lua script. Needs phpredis or predis. |
-| `cache` | You already run a cache store with atomic locks (redis, memcached, dynamodb, database). It cannot list, filter or prune keys. |
+| `cache` | You already run a cache store with atomic locks (redis, memcached, dynamodb, database). Name a dedicated store in `cache_store`: the default cache store is wiped by `cache:clear`. It cannot list, filter or prune keys. |
 
 Set the driver with `DEJA_STORE`. All drivers read the application clock, so keep your servers synchronised with NTP.
 
@@ -437,7 +438,7 @@ $invoice = Deja::once("invoice:{$order->id}:send", function () use ($order) {
 ```
 
 * The callback runs once per key; later calls return its value without running it.
-* Values are stored as JSON, so return `null`, scalars or arrays. A model or another object throws `UnreplayableValue`: return its id instead.
+* Values are stored as JSON, so return `null`, scalars or arrays. A model or another object throws `UnreplayableValue`: return its id instead. The callback has already run when it throws, and the key stays used until its `ttl`: later calls throw it again without running the callback.
 * While the key runs elsewhere, `Deja::once()` throws `OnceInProgress`, which carries `retryAfter`.
 * An exception releases the key, so the next call runs again.
 
@@ -523,7 +524,7 @@ The cache driver lets keys expire on their own and cannot list or forget them by
 | `ResponseReplayed` | A stored result is replayed |
 | `KeyInProgress` | A key is still running (409) |
 | `FingerprintMismatch` | A key comes back with another payload (422) |
-| `KeyReleased` | A key is released after an error or an unstored status |
+| `KeyReleased` | A key is released after an error, a validation failure or an unstored status, with the reason |
 | `NotStorable` | A response cannot be stored, with the reason |
 | `OwnershipLost` | A lease expired and another request took the key over |
 | `KeysForgotten` | `deja:forget` removed keys |
@@ -601,7 +602,7 @@ Route::post('/bookings', StoreBookingController::class)
 | `connection` | `null` (`DEJA_DB_CONNECTION`) | Database connection of the database driver |
 | `table` | `deja_keys` | Table of the database driver |
 | `redis_connection` | `default` (`DEJA_REDIS_CONNECTION`) | Redis connection of the redis driver |
-| `cache_store` | `null` (`DEJA_CACHE_STORE`) | Cache store of the cache driver |
+| `cache_store` | `null` (`DEJA_CACHE_STORE`) | Cache store of the cache driver; null uses the default store, which `cache:clear` wipes |
 | `ttl` | `86400` | Seconds a completed response is replayed |
 | `lease` | `60` | Seconds a claim is held while the work runs |
 | `header` | `Idempotency-Key` | Header carrying the key |
@@ -626,6 +627,7 @@ Route::post('/bookings', StoreBookingController::class)
 | `replay_flash` | `true` | Replay flashed session data |
 | `strip_headers` | `[]` | Headers never replayed, on top of `Date` and `Set-Cookie` |
 | `replay_header` | `Idempotency-Replayed` | Header marking replayed responses |
+| `browser_wait` | `5` | Seconds a browser waits for a key in progress before getting `409`, `null` never waits |
 | `key_resolver`, `fingerprinter`, `response_policy`, `problem_renderer` | Built in classes | See [Extending](#extending) |
 
 ## Security notes

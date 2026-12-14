@@ -35,8 +35,9 @@ return [
     // deja:<sha256>, plus a deja:index sorted set used to list and prune them.
     'redis_connection' => env('DEJA_REDIS_CONNECTION', 'default'),
 
-    // Cache driver: a dedicated cache store, separate from the application
-    // cache so that cache:clear does not wipe idempotency guarantees.
+    // Cache driver: name a dedicated cache store, separate from the application
+    // cache so that cache:clear does not wipe idempotency guarantees. Null
+    // uses the default cache store, which cache:clear wipes.
     'cache_store' => env('DEJA_CACHE_STORE'),
 
     /*
@@ -126,6 +127,8 @@ return [
             'guest_fallback' => 'ip',
         ],
         'token' => [
+            // The guard that reads API tokens, such as "sanctum". Null uses the
+            // guard of the request: keep auth:sanctum or auth:api on the route.
             'guard' => null,
             'fallback' => 'user',
         ],
