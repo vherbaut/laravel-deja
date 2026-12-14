@@ -126,6 +126,7 @@ final readonly class DatabaseStore implements IdempotencyStore
             'status' => $result->status,
             'headers' => json_encode($result->headers, JSON_THROW_ON_ERROR),
             'body' => base64_encode($result->body),
+            'meta' => $result->meta() === [] ? null : json_encode($result->meta(), JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES),
             'locked_until' => null,
             'expires_at' => $now + $ttl,
             'updated_at' => $now,
@@ -271,6 +272,7 @@ final readonly class DatabaseStore implements IdempotencyStore
             'status' => null,
             'headers' => null,
             'body' => null,
+            'meta' => null,
             'locked_until' => $record->lockedUntil,
             'expires_at' => $record->expiresAt,
             'created_at' => $now,
@@ -327,11 +329,13 @@ final readonly class DatabaseStore implements IdempotencyStore
     private function result(stdClass $row): StoredResult
     {
         $headers = json_decode(self::string($row->headers ?? '[]'), true, 16, JSON_THROW_ON_ERROR);
+        $meta = json_decode(self::string($row->meta ?? '{}'), true, 64, JSON_THROW_ON_ERROR);
 
-        return new StoredResult(
+        return StoredResult::withMeta(
             status: self::int($row->status),
             headers: is_array($headers) ? StoredResult::headersFrom($headers) : [],
             body: (string) base64_decode(self::string($row->body ?? ''), true),
+            meta: is_array($meta) ? $meta : [],
         );
     }
 

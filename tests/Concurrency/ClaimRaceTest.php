@@ -96,9 +96,23 @@ function freshKeysTable(string $connection): void
 
     $default = app('db')->getDefaultConnection();
     app('db')->setDefaultConnection($connection);
-    $migration = require __DIR__.'/../../database/migrations/create_deja_keys_table.php';
-    $migration->down();
-    $migration->up();
+    $migrations = array_map(
+        fn (string $path): object => require $path,
+        glob(__DIR__.'/../../database/migrations/*.php') ?: [],
+    );
+
+    foreach (array_reverse($migrations) as $migration) {
+        try {
+            $migration->down();
+        } catch (Throwable) {
+            // The table or the column did not exist yet.
+        }
+    }
+
+    foreach ($migrations as $migration) {
+        $migration->up();
+    }
+
     app('db')->setDefaultConnection($default);
 }
 

@@ -45,7 +45,7 @@ it('rejects malformed record data', function (array $data): void {
 ]);
 
 it('round trips a binary result through scalars', function (): void {
-    $result = new StoredResult(200, ['X-Test' => ['1']], "\x00\xff binary");
+    $result = new StoredResult(200, ['X-Test' => ['1']], "\x00\xff binary", 'gzip', ['a=b; path=/'], ['status' => 'Saved']);
 
     expect(StoredResult::fromArray(json_decode((string) json_encode($result->toArray()), true)))->toEqual($result);
 });

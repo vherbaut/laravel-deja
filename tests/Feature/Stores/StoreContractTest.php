@@ -54,7 +54,14 @@ function storeKey(string $client = 'client-key', string $path = '/orders'): Idem
  */
 function storedResult(int $status = 201): StoredResult
 {
-    return new StoredResult($status, ['Content-Type' => ['application/json']], '{"id":1}');
+    return new StoredResult(
+        status: $status,
+        headers: ['Content-Type' => ['application/json']],
+        body: (string) gzencode('{"id":1}'),
+        encoding: 'gzip',
+        cookies: ['theme=dark; path=/; httponly; samesite=lax'],
+        flash: ['status' => 'Saved', 'counts' => [1, 2]],
+    );
 }
 
 it('claims an absent key with a fresh owner token', function (IdempotencyStore $store): void {

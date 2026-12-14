@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Vherbaut\Deja\Data;
 
-/** The replayable outcome of a completed execution: status, headers and body. */
+/** The replayable outcome of a completed execution: status, headers, body, and the cookies and flash data to restore. */
 final readonly class StoredResult
 {
     /**
@@ -12,22 +12,46 @@ final readonly class StoredResult
      *
      * @param int $status The HTTP status code.
      * @param array<string, list<string|null>> $headers The headers to replay, keyed by name.
-     * @param string $body The raw response body.
+     * @param string $body The body as stored, compressed when $encoding says so.
+     * @param string|null $encoding "gzip" when the body is stored compressed, null otherwise.
+     * @param list<string> $cookies The Set-Cookie values to replay.
+     * @param array<string, mixed> $flash The session flash data to restore, JSON values only.
      */
     public function __construct(
         public int $status,
         public array $headers,
         public string $body,
+        public ?string $encoding = null,
+        public array $cookies = [],
+        public array $flash = [],
     ) {}
 
     /**
      * Export the result as scalars, with the body in base64 so it survives JSON.
      *
-     * @return array{status: int, headers: array<string, list<string|null>>, body: string} The result fields.
+     * @return array{status: int, headers: array<string, list<string|null>>, body: string, meta: array<string, mixed>} The result fields.
      */
     public function toArray(): array
     {
-        return ['status' => $this->status, 'headers' => $this->headers, 'body' => base64_encode($this->body)];
+        return [
+            'status' => $this->status,
+            'headers' => $this->headers,
+            'body' => base64_encode($this->body),
+            'meta' => $this->meta(),
+        ];
+    }
+
+    /**
+     * Return the encoding, cookies and flash data, leaving out empty ones.
+     *
+     * @return array<string, mixed> The metadata.
+     */
+    public function meta(): array
+    {
+        return array_filter(
+            ['encoding' => $this->encoding, 'cookies' => $this->cookies, 'flash' => $this->flash],
+            static fn (mixed $value): bool => $value !== null && $value !== [],
+        );
     }
 
     /**
@@ -48,7 +72,31 @@ final readonly class StoredResult
             return null;
         }
 
-        return new self($data['status'], self::headersFrom($data['headers']), $body);
+        return self::withMeta($data['status'], self::headersFrom($data['headers']), $body, is_array($data['meta'] ?? null) ? $data['meta'] : []);
+    }
+
+    /**
+     * Build a result from its stored parts, dropping malformed metadata.
+     *
+     * @param int $status The HTTP status code.
+     * @param array<string, list<string|null>> $headers The headers.
+     * @param string $body The body as stored.
+     * @param array<mixed> $meta The decoded metadata.
+     * @return self The result.
+     */
+    public static function withMeta(int $status, array $headers, string $body, array $meta): self
+    {
+        $cookies = is_array($meta['cookies'] ?? null) ? array_values(array_filter($meta['cookies'], is_string(...))) : [];
+        $flash = is_array($meta['flash'] ?? null) ? $meta['flash'] : [];
+
+        return new self(
+            status: $status,
+            headers: $headers,
+            body: $body,
+            encoding: is_string($meta['encoding'] ?? null) ? $meta['encoding'] : null,
+            cookies: $cookies,
+            flash: array_filter($flash, is_string(...), ARRAY_FILTER_USE_KEY),
+        );
     }
 
     /**
