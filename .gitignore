@@ -35,3 +35,4 @@ auth.json
 composer.lock
 phpunit.xml
 /tests/storage/
+.idea/
