@@ -80,6 +80,8 @@ final readonly class Idempotent
      * @param class-string<ResponsePolicy>|null $responsePolicy A ResponsePolicy class for this route.
      * @param FieldFilter|null $fingerprint new Only([...]) or new Except([...]) to choose the fingerprinted fields.
      * @param list<string> $withHeaders Request headers added to the fingerprint.
+     * @param string|null $keyHeader The header carrying the key, instead of the configured header and input.
+     * @param string|null $keyInput The input field carrying the key, instead of the configured header and input.
      * @return string The middleware definition.
      *
      * @throws InvalidRouteOptions When an option is invalid.
@@ -97,6 +99,8 @@ final readonly class Idempotent
         ?string $responsePolicy = null,
         ?FieldFilter $fingerprint = null,
         array $withHeaders = [],
+        ?string $keyHeader = null,
+        ?string $keyInput = null,
     ): string {
         $encoded = (new RouteOptions(
             required: $required,
@@ -111,9 +115,51 @@ final readonly class Idempotent
             responsePolicy: $responsePolicy,
             fingerprint: $fingerprint,
             withHeaders: $withHeaders,
+            keyHeader: $keyHeader,
+            keyInput: $keyInput,
         ))->encode();
 
         return $encoded === '' ? self::class : self::class.':'.$encoded;
+    }
+
+    /**
+     * Build the middleware string for a webhook route: the key is the provider's event id, required, in the global scope.
+     *
+     * @param string|null $header The header carrying the event id, such as "X-GitHub-Delivery".
+     * @param string|null $input The body field carrying the event id, in dot notation, such as "id".
+     * @param int|null $ttl Seconds a delivery is remembered; cover the provider's retry window.
+     * @param int|null $lease Seconds a claim is held.
+     * @param list<int|string> $store Statuses to store on this route.
+     * @param list<int|string> $dontStore Statuses never to store on this route.
+     * @param FieldFilter|null $fingerprint new Only([...]) or new Except([...]) to choose the fingerprinted fields.
+     * @return string The middleware definition.
+     *
+     * @throws InvalidRouteOptions When neither a header nor a field is given, or an option is invalid.
+     */
+    public static function webhook(
+        ?string $header = null,
+        ?string $input = null,
+        ?int $ttl = null,
+        ?int $lease = null,
+        array $store = [],
+        array $dontStore = [],
+        ?FieldFilter $fingerprint = null,
+    ): string {
+        if ($header === null && $input === null) {
+            throw InvalidRouteOptions::because('webhook needs a header or an input field to read the event id from.');
+        }
+
+        return self::using(
+            required: true,
+            ttl: $ttl,
+            lease: $lease,
+            scope: 'global',
+            store: $store,
+            dontStore: $dontStore,
+            fingerprint: $fingerprint,
+            keyHeader: $header,
+            keyInput: $input,
+        );
     }
 
     /**
@@ -135,7 +181,7 @@ final readonly class Idempotent
 
         if ($clientKey === null) {
             return ($routeOptions->required ?? $this->config->required())
-                ? $this->problem(new Problem(ProblemType::MissingKey, replacements: ['header' => $this->config->header()]), $request)
+                ? $this->problem($this->missingKey($routeOptions), $request)
                 : $next($request);
         }
 
@@ -214,6 +260,21 @@ final readonly class Idempotent
         $this->flash->restore($request, $outcome->result->flash);
 
         return $this->serializer->toResponse($outcome->result);
+    }
+
+    /**
+     * Build the missing key problem, naming where the route expects the key.
+     *
+     * @param RouteOptions $options The route options.
+     * @return Problem The problem.
+     */
+    private function missingKey(RouteOptions $options): Problem
+    {
+        if ($options->keyHeader === null && $options->keyInput !== null) {
+            return new Problem(ProblemType::MissingKey, replacements: ['field' => $options->keyInput], detail: 'detail_field');
+        }
+
+        return new Problem(ProblemType::MissingKey, replacements: ['header' => $options->keyHeader ?? $this->config->header()]);
     }
 
     /**

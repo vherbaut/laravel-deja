@@ -35,6 +35,8 @@ final class Idempotent extends Middleware
      * @param class-string<ResponsePolicy>|null $responsePolicy A ResponsePolicy class.
      * @param FieldFilter|null $fingerprint new Only([...]) or new Except([...]) to choose the fingerprinted fields.
      * @param list<string> $withHeaders Request headers added to the fingerprint.
+     * @param string|null $keyHeader The header carrying the key, instead of the configured header and input.
+     * @param string|null $keyInput The input field carrying the key, instead of the configured header and input.
      * @param list<string>|null $only On a controller, the only actions to protect.
      * @param list<string>|null $except On a controller, the actions to leave alone.
      */
@@ -51,6 +53,8 @@ final class Idempotent extends Middleware
         ?string $responsePolicy = null,
         ?FieldFilter $fingerprint = null,
         array $withHeaders = [],
+        ?string $keyHeader = null,
+        ?string $keyInput = null,
         ?array $only = null,
         ?array $except = null,
     ) {
@@ -68,6 +72,8 @@ final class Idempotent extends Middleware
                 responsePolicy: $responsePolicy,
                 fingerprint: $fingerprint,
                 withHeaders: $withHeaders,
+                keyHeader: $keyHeader,
+                keyInput: $keyInput,
             ),
             $only,
             $except,

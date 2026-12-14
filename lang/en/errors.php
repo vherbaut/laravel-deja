@@ -6,6 +6,7 @@ return [
     'missing_key' => [
         'title' => 'Idempotency key required',
         'detail' => 'This request must carry an idempotency key in the :header header.',
+        'detail_field' => 'This request must carry an idempotency key in the :field field.',
     ],
     'invalid_key' => [
         'title' => 'Invalid idempotency key',

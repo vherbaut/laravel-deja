@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Vherbaut\Deja\Stores;
 
+use Closure;
 use Illuminate\Cache\ArrayStore;
 use Illuminate\Cache\FileStore;
 use Illuminate\Contracts\Cache\Factory as CacheFactory;
@@ -21,11 +22,12 @@ final readonly class StoreFactory
     /**
      * Create the factory.
      *
-     * @param Application $app The application, used to read the environment.
+     * @param Application $app The application, used to read the environment and given to extended drivers.
      * @param DejaConfig $config The package configuration.
      * @param ConnectionResolverInterface $db The database manager.
      * @param CacheFactory $cache The cache manager.
      * @param RedisManager $redis The Redis manager.
+     * @param DriverRegistry $drivers The drivers added with Deja::extend().
      * @param LoggerInterface $logger The logger used for warnings.
      */
     public function __construct(
@@ -34,11 +36,12 @@ final readonly class StoreFactory
         private ConnectionResolverInterface $db,
         private CacheFactory $cache,
         private RedisManager $redis,
+        private DriverRegistry $drivers,
         private LoggerInterface $logger,
     ) {}
 
     /**
-     * Build the store named by deja.store.
+     * Build the store named by deja.store, a driver added with Deja::extend() first.
      *
      * @return IdempotencyStore The store.
      *
@@ -46,7 +49,16 @@ final readonly class StoreFactory
      */
     public function make(): IdempotencyStore
     {
-        return match ($driver = $this->config->store()) {
+        $driver = $this->config->store();
+        $factory = $this->drivers->factory($driver);
+
+        if ($factory instanceof Closure) {
+            $store = $factory($this->app);
+
+            return $store instanceof IdempotencyStore ? $store : throw UnsafeStore::invalidDriver($driver, get_debug_type($store));
+        }
+
+        return match ($driver) {
             'database' => new DatabaseStore($this->db, $this->config->connection(), $this->config->table()),
             'redis' => new RedisStore($this->redis->connection($this->config->redisConnection())),
             'cache' => $this->cacheStore(),

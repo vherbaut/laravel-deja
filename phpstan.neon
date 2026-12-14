@@ -6,3 +6,8 @@ parameters:
     paths:
         - src
     tmpDir: build/phpstan
+    ignoreErrors:
+        # The store contract is a trait for driver authors' test cases; only the test suite uses it.
+        -
+            identifier: trait.unused
+            path: src/Testing/IdempotencyStoreContract.php

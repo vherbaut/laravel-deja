@@ -41,7 +41,7 @@ final readonly class ProblemJsonRenderer implements ProblemRenderer
                 'type' => self::TYPE_BASE.$problem->type->value,
                 'title' => $this->translate("{$key}.title", []),
                 'status' => $problem->status,
-                'detail' => $this->translate("{$key}.detail", $problem->replacements),
+                'detail' => $this->translate("{$key}.{$problem->detail}", $problem->replacements),
             ],
             status: $problem->status,
             headers: ['Content-Type' => 'application/problem+json', ...$problem->headers],

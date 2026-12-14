@@ -29,6 +29,8 @@ final readonly class RouteOptions
      * @param string|null $responsePolicy A ResponsePolicy class name.
      * @param FieldFilter|null $fingerprint An Only or Except filter on the fingerprinted fields.
      * @param list<string> $withHeaders Request headers added to the fingerprint.
+     * @param string|null $keyHeader The header carrying the key on this route, instead of the configured header and input.
+     * @param string|null $keyInput The input field carrying the key on this route, in dot notation, instead of the configured header and input.
      *
      * @throws InvalidRouteOptions When an option is invalid.
      */
@@ -45,6 +47,8 @@ final readonly class RouteOptions
         public ?string $responsePolicy = null,
         public ?FieldFilter $fingerprint = null,
         public array $withHeaders = [],
+        public ?string $keyHeader = null,
+        public ?string $keyInput = null,
     ) {
         if ($ttl !== null && $ttl < 1) {
             throw InvalidRouteOptions::because('ttl must be a positive number of seconds.');
@@ -58,10 +62,14 @@ final readonly class RouteOptions
             throw InvalidRouteOptions::because("unknown key format [{$format}].");
         }
 
-        foreach ($withHeaders as $header) {
+        foreach ($keyHeader === null ? $withHeaders : [...$withHeaders, $keyHeader] as $header) {
             if (preg_match("/^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/", $header) !== 1) {
                 throw InvalidRouteOptions::because("invalid header name [{$header}].");
             }
+        }
+
+        if ($keyInput === '') {
+            throw InvalidRouteOptions::because('keyInput must name a field.');
         }
 
         foreach ([...$store, ...$dontStore] as $rule) {
@@ -147,6 +155,8 @@ final readonly class RouteOptions
             responsePolicy: self::string($values, 'responsePolicy'),
             fingerprint: self::filter($values),
             withHeaders: self::strings($values, 'withHeaders'),
+            keyHeader: self::string($values, 'keyHeader'),
+            keyInput: self::string($values, 'keyInput'),
         );
     }
 
